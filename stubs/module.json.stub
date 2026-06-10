@@ -1,0 +1,12 @@
+{
+    "schema_version": 1,
+    "meta": {
+        "name": "{{ name }}",
+        "display_name": "{{ displayName }}",
+        "kind": "{{ kind }}",
+        "version": "1.0.0"
+    },
+    "settings": {
+        "schema": {}
+    }
+}
