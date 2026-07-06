@@ -63,6 +63,7 @@ use Ewk\LaravelModules\Manifest\ManifestValidator;
 use Ewk\LaravelModules\Manifest\ModuleManifestRepository;
 use Ewk\LaravelModules\Manifest\ModuleRegistry;
 use Ewk\LaravelModules\Manifest\ModuleStateRepository;
+use Ewk\LaravelModules\MoonShine\ModuleResourceDiscovery;
 use Ewk\LaravelModules\MoonShine\MoonShineModuleAutoloader;
 use Ewk\LaravelModules\MoonShine\Pages\ModuleDetailPage;
 use Ewk\LaravelModules\MoonShine\Pages\ModuleFormPage;
@@ -426,6 +427,7 @@ final class ModuleLoaderServiceProvider extends ServiceProvider
             return;
         }
 
+        $this->app->singleton(ModuleResourceDiscovery::class);
         $this->app->singleton(MoonShineModuleAutoloader::class);
     }
 
@@ -442,8 +444,8 @@ final class ModuleLoaderServiceProvider extends ServiceProvider
                     return;
                 }
 
-                // Per-module autoload bridge: always runs when MoonShine core is
-                // present, independent of the admin-UI flag.
+                // Module resource/page registration: always runs when MoonShine
+                // core is present, independent of the admin-UI flag.
                 $this->app->make(MoonShineModuleAutoloader::class)->autoload($core);
 
                 // Admin UI registration is gated separately on the full CRUD/UI

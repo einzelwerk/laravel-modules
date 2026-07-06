@@ -7,6 +7,8 @@ namespace Ewk\LaravelModules\Tests\Feature;
 use Ewk\LaravelModules\Contracts\ModuleRegistryInterface;
 use Ewk\LaravelModules\Manifest\VO\Module;
 use Ewk\LaravelModules\Providers\ModuleLoaderServiceProvider;
+use Ewk\LaravelModules\Tests\Fixtures\MoonShineModules\Alpha\MoonShine\Pages\AlphaDashboardPage;
+use Ewk\LaravelModules\Tests\Fixtures\MoonShineModules\Alpha\MoonShine\Resources\AlphaFirstResource;
 use Ewk\LaravelModules\Tests\Support\ModuleFactory;
 use Illuminate\Foundation\Application;
 use Mockery;
@@ -41,14 +43,19 @@ final class OptionalMoonShineBootTest extends TestCase
     }
 
     #[Test]
-    public function moonshineAutoloadsModulesWhenCoreResolvesAfterProviderBoot(): void
+    public function moonshineRegistersModuleClassesWhenCoreResolvesAfterProviderBoot(): void
     {
         /** @var CoreContract&MockInterface $core */
         $core = Mockery::mock(CoreContract::class);
         /** @var Expectation $expectation */
-        $expectation = $core->shouldReceive('autoload');
+        $expectation = $core->shouldReceive('resources');
         $expectation->once()
-            ->with('App\\Modules\\Blog')
+            ->with([AlphaFirstResource::class])
+            ->andReturn($core);
+        /** @var Expectation $pagesExpectation */
+        $pagesExpectation = $core->shouldReceive('pages');
+        $pagesExpectation->once()
+            ->with([AlphaDashboardPage::class])
             ->andReturn($core);
         // The admin-resource registration branch also runs (full MoonShine stack
         // is installed in the test env); it is not the focus here, so allow it.
@@ -60,7 +67,7 @@ final class OptionalMoonShineBootTest extends TestCase
         $provider->register();
 
         $app->instance(ModuleRegistryInterface::class, new MoonShineFakeRegistry([
-            ModuleFactory::make(name: 'blog', namespace: 'App\\Modules\\Blog'),
+            $this->alphaFixtureModule(),
             ModuleFactory::make(name: 'disabled', enabled: false),
         ]));
 
@@ -71,14 +78,19 @@ final class OptionalMoonShineBootTest extends TestCase
     }
 
     #[Test]
-    public function moonshineAutoloadsModulesWhenCoreWasResolvedBeforeProviderBoot(): void
+    public function moonshineRegistersModuleClassesWhenCoreWasResolvedBeforeProviderBoot(): void
     {
         /** @var CoreContract&MockInterface $core */
         $core = Mockery::mock(CoreContract::class);
         /** @var Expectation $expectation */
-        $expectation = $core->shouldReceive('autoload');
+        $expectation = $core->shouldReceive('resources');
         $expectation->once()
-            ->with('App\\Modules\\Blog')
+            ->with([AlphaFirstResource::class])
+            ->andReturn($core);
+        /** @var Expectation $pagesExpectation */
+        $pagesExpectation = $core->shouldReceive('pages');
+        $pagesExpectation->once()
+            ->with([AlphaDashboardPage::class])
             ->andReturn($core);
         // The admin-resource registration branch also runs (full MoonShine stack
         // is installed in the test env); it is not the focus here, so allow it.
@@ -90,7 +102,7 @@ final class OptionalMoonShineBootTest extends TestCase
         $provider->register();
 
         $app->instance(ModuleRegistryInterface::class, new MoonShineFakeRegistry([
-            ModuleFactory::make(name: 'blog', namespace: 'App\\Modules\\Blog'),
+            $this->alphaFixtureModule(),
             ModuleFactory::make(name: 'disabled', enabled: false),
         ]));
 
@@ -119,6 +131,15 @@ final class OptionalMoonShineBootTest extends TestCase
     private function provider(): ModuleLoaderServiceProvider
     {
         return new ModuleLoaderServiceProvider($this->application());
+    }
+
+    private function alphaFixtureModule(): Module
+    {
+        return ModuleFactory::make(
+            name: 'alpha',
+            path: __DIR__ . '/../Fixtures/MoonShineModules/Alpha',
+            namespace: 'Ewk\\LaravelModules\\Tests\\Fixtures\\MoonShineModules\\Alpha',
+        );
     }
 
     private function application(): Application

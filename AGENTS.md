@@ -4,7 +4,7 @@
 
 ## Обзор проекта
 
-`ewk/laravel-modules` — manifest-driven Laravel-пакет для модульной архитектуры приложений. Текущий срез реализует обнаружение модулей по `module.json`, типизированный manifest layer, dependency-aware `ModuleRegistry`, loader-pipeline, runtime feature toggles, production cache, lifecycle UseCase-классы и Artisan-команды (`make:module`, `modules:install/update/remove/enable/disable/list/optimize/optimize-clear`, `modules:ai-install`), module-aware режим native-генераторов (`make:* --module`) и архитектурные генераторы (`make:use-case/action/query/dto/vo`), опциональный MoonShine autoload bridge, а также опциональный MoonShine admin-UI (`ModulesResource` + Index/Form/Detail-страницы) под полным стеком `moonshine/moonshine`.
+`ewk/laravel-modules` — manifest-driven Laravel-пакет для модульной архитектуры приложений. Текущий срез реализует обнаружение модулей по `module.json`, типизированный manifest layer, dependency-aware `ModuleRegistry`, loader-pipeline, runtime feature toggles, production cache, lifecycle UseCase-классы и Artisan-команды (`make:module`, `modules:install/update/remove/enable/disable/list/optimize/optimize-clear`, `modules:ai-install`), module-aware режим native-генераторов (`make:* --module`) и архитектурные генераторы (`make:use-case/action/query/dto/vo`), опциональный лёгкий MoonShine-мост (явная регистрация модульных ресурсов и страниц через `ModuleResourceDiscovery`), а также опциональный MoonShine admin-UI (`ModulesResource` + Index/Form/Detail-страницы) под полным стеком `moonshine/moonshine`.
 
 Lifecycle-события, marketplace-доставка (подпись/удалённый fetch) и установка/обновление модулей через zip-upload в UI описаны в roadmap, но не должны документироваться как уже реализованные.
 
@@ -12,7 +12,7 @@ Lifecycle-события, marketplace-доставка (подпись/удал�
 
 - **Язык:** PHP 8.3+
 - **Фреймворк:** Laravel 12 / 13
-- **Admin-UI (опционально):** MoonShine 4 — лёгкий autoload bridge через `moonshine/core`+`moonshine/contracts`; полноценный admin-UI через `moonshine/moonshine`
+- **Admin-UI (опционально):** MoonShine 4 — лёгкий мост (явная регистрация модульных ресурсов/страниц) через `moonshine/core`+`moonshine/contracts`; полноценный admin-UI через `moonshine/moonshine`
 - **Optional integrations:** Inertia 2 для `Routes/inertia.php`
 - **Тесты:** Pest 3 + `pestphp/pest-plugin-arch` для архитектурных тестов; PHPUnit 11/12 + Orchestra Testbench 10/11 + Mockery для unit/feature
 - **Качество:** PHPStan 2 + Larastan 3, Rector 2, PHP-CS-Fixer; целевой стиль — PER Coding Style 3.0 с проектными правилами

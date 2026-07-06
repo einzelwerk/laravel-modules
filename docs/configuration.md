@@ -208,7 +208,8 @@ if ($this->app->routesAreCached()) {
 composer require inertiajs/inertia-laravel
 ```
 
-Лёгкий MoonShine autoload bridge активируется уже при наличии одного `CoreContract`.
+Лёгкий модульный мост MoonShine (регистрация ресурсов и страниц модулей)
+активируется уже при наличии одного `CoreContract`.
 Хосту, которому нужен **только** bridge (без полного admin-UI), достаточно
 `moonshine/core` + `moonshine/contracts`:
 

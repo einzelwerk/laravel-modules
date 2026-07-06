@@ -137,9 +137,9 @@ Feature values читаются из `state.json`, а не из production regis
 
 ## Optional MoonShine bridge
 
-MoonShine autoload не является pipeline loader. `ModuleLoaderServiceProvider` регистрирует `MoonShineModuleAutoloader` только когда существует `MoonShine\Contracts\Core\DependencyInjection\CoreContract`.
+MoonShine-мост не является pipeline loader. `ModuleLoaderServiceProvider` регистрирует `MoonShineModuleAutoloader` только когда существует `MoonShine\Contracts\Core\DependencyInjection\CoreContract`.
 
-Bridge ставит package-style `callAfterResolving()` hook, поэтому работает и когда MoonShine core уже resolved. После resolve MoonShine core bridge вызывает `$core->autoload($module->namespace)` для каждого enabled-модуля.
+Bridge ставит package-style `callAfterResolving()` hook, поэтому работает и когда MoonShine core уже resolved. После resolve MoonShine core `ModuleResourceDiscovery` находит конкретные `ResourceContract`/`PageContract`-классы в деревьях всех enabled-модулей, а `MoonShineModuleAutoloader` регистрирует их одним явным вызовом `$core->resources([...])->pages([...])` (vendor-канал `$core->autoload()` не используется: он мемоизирует первый namespace-скан и терял бы все модули после первого — см. [MoonShine](moonshine.md)).
 
 ## Lifecycle layer
 

@@ -14,7 +14,8 @@
 
 Optional packages:
 
-- `moonshine/core` и `moonshine/contracts` для лёгкого MoonShine 4 autoload bridge.
+- `moonshine/core` и `moonshine/contracts` для лёгкого MoonShine 4 моста — явной
+  регистрации модульных ресурсов и страниц.
 - `moonshine/moonshine` — **полный стек MoonShine v4 на Laravel 12/13** для admin-UI
   управления модулями (Index/Form/Detail, меню). Только лёгкого bridge для UI
   недостаточно — нужен весь CRUD/UI-стек; см. [docs/moonshine.md → Требуемые пакеты](moonshine.md#требуемые-пакеты).
