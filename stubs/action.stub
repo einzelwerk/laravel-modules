@@ -6,7 +6,7 @@ namespace {{ namespace }};
 
 final readonly class {{ class }}
 {
-    public function __invoke(): void
+    public function execute(): void
     {
         //
     }

@@ -11,7 +11,7 @@ All lifecycle operations go through artisan commands. Each mutating command vali
 
 | Command | What it does | Key options |
 |---------|--------------|-------------|
-| `modules:install <zip>` | Validates and installs a module from a zip archive | `--disabled`, `--directory=<configured root>` |
+| `modules:install <zip>` | Validates and installs a module from a zip archive | `--disabled`, `--directory=<configured root>`, `--force` |
 | `modules:update <name> <zip>` | Replaces module files with backup; merges surviving `settings.values` | `--force` (skip production confirmation) |
 | `modules:remove <name>` | Removes a module (to backup by default) | `--force`, `--delete-permanently` |
 | `modules:enable <name>` | Enables after checking its dependencies | — |
@@ -20,7 +20,7 @@ All lifecycle operations go through artisan commands. Each mutating command vali
 | `modules:optimize` | Builds `bootstrap/cache/modules.php` | — |
 | `modules:optimize-clear` | Deletes the cached registry | — |
 
-`modules:update` and `modules:remove` use Laravel's `ConfirmableTrait` — in production add `--force` or the command will prompt.
+`modules:install`, `modules:update`, and `modules:remove` use Laravel's `ConfirmableTrait` — in production add `--force` or the command will prompt.
 
 ## Dependency guard semantics
 
@@ -38,7 +38,7 @@ php artisan modules:install /path/to/blog.zip
 php artisan modules:update blog /path/to/blog-v2.zip --force
 ```
 
-- Install stages the zip in a temp directory, validates, copies into the configured root, writes `module.json` and a fresh `state.json` with `zip` provenance (version + sha256 checksum). If persistence fails after copying, the target and state roll back automatically.
+- Install stages the zip in a temp directory, validates, copies into the configured root, writes `module.json` and a fresh `state.json` with `zip` provenance (version + sha256 checksum). If persistence fails after copying, the command rolls back the target and state and verifies the result — when the module directory cannot be removed it says so and asks for manual cleanup before retrying.
 - Update backs up the current directory, replaces files, and merges `settings.values`: explicit values survive for keys still present in the new schema; dropped or now-invalid values are reported with the reason. On persistence failure the module is restored from backup.
 - Migrations are never run automatically — run `php artisan migrate` after install/update.
 
@@ -82,3 +82,4 @@ The package hooks into the host optimizer flow, so standard deploy scripts just 
 - A zip source containing `state.json` is rejected — state belongs to the host app.
 - `modules:list --enabled --disabled` is invalid; pick one filter.
 - Don't edit installed module files in place and expect the registry to notice — rebuild the cache or use the lifecycle commands.
+- When the host's route cache is active, every mutating command warns that it is now stale — rerun `php artisan route:cache` (and `php artisan octane:reload` under Octane) or the module's route changes won't be visible.
