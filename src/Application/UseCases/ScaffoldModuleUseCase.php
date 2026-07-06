@@ -123,7 +123,7 @@ final readonly class ScaffoldModuleUseCase
 
                 throw ModuleScaffoldException::forModule(
                     $config->name,
-                    'scaffold failed, cleaned up partial artifacts.' . $cleanupNote,
+                    'scaffold failed.' . $cleanupNote,
                     $e,
                 );
             }

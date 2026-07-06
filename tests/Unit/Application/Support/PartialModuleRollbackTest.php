@@ -39,7 +39,7 @@ final class PartialModuleRollbackTest extends TestCase
     }
 
     #[Test]
-    public function rollbackReturnsEmptyNoteOnSuccess(): void
+    public function rollbackConfirmsRemovalOnSuccess(): void
     {
         $targetPath = $this->tempDir . '/Blog';
         mkdir($targetPath, 0755, true);
@@ -53,8 +53,35 @@ final class PartialModuleRollbackTest extends TestCase
 
         $note = $rollback->rollback('blog', $targetPath);
 
-        $this->assertSame('', $note);
+        $this->assertSame(' Rolled back target directory.', $note);
         $this->assertDirectoryDoesNotExist($targetPath);
+    }
+
+    #[Test]
+    public function rollbackReportsWhenTargetDirectoryCannotBeRemoved(): void
+    {
+        $targetPath = $this->tempDir . '/Blog';
+        mkdir($targetPath, 0755, true);
+        file_put_contents($targetPath . '/dummy.txt', 'content');
+        // Read-only directory: entries inside cannot be unlinked, so the
+        // directory survives the delete attempt.
+        chmod($targetPath, 0555);
+
+        /** @var ModuleStateRepositoryInterface&Mockery\MockInterface $stateRepo */
+        $stateRepo = Mockery::mock(ModuleStateRepositoryInterface::class);
+        $stateRepo->shouldReceive('delete')->with('blog')->once();
+
+        $rollback = new PartialModuleRollback($this->makeDirectoryOps(), $stateRepo);
+
+        try {
+            $note = $rollback->rollback('blog', $targetPath);
+        } finally {
+            chmod($targetPath, 0755);
+        }
+
+        $this->assertStringContainsString('could not be removed', $note);
+        $this->assertStringNotContainsString('Rolled back', $note);
+        $this->assertDirectoryExists($targetPath);
     }
 
     #[Test]
@@ -87,7 +114,7 @@ final class PartialModuleRollbackTest extends TestCase
 
         $note = $rollback->rollback('blog', $this->tempDir . '/Nonexistent');
 
-        $this->assertSame('', $note);
+        $this->assertSame(' Rolled back target directory.', $note);
     }
 
     private function makeDirectoryOps(): ModuleDirectoryOperations
