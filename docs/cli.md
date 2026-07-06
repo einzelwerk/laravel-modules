@@ -1,4 +1,4 @@
-[← Octane](octane.md) · [Back to README](../README.md) · [AI Skills →](ai-skills.md)
+[← Deployment](deployment.md) · [Back to README](../README.md) · [AI Skills →](ai-skills.md)
 
 # CLI
 
@@ -31,10 +31,25 @@ Expected output включает:
 
 ```text
 Caching module registry...
+
+  Cache path ........... bootstrap/cache/modules.php
+  Modules cached ......................... 3
+  Enabled ................................ 2
+  Disabled ............................... 1
+
 Module registry cached successfully.
 ```
 
-Команда сканирует configured module directories, валидирует manifests, резолвит namespaces, сортирует modules и пишет cache payload.
+Команда сканирует configured module directories, валидирует manifests, резолвит
+namespaces, сортирует modules и пишет cache payload.
+
+Дополнительные сигналы:
+
+- Если state root (`modules.paths.state`) отсутствует или все обнаруженные
+  модули disabled, команда выводит предупреждение — типичный маркер «optimize
+  выполняется до монтирования тома» (см. [Deployment](deployment.md)).
+- Ошибка записи кеша пробрасывается исключением и фейлит в том числе общий
+  `php artisan optimize` — битый кеш не проходит в прод молча.
 
 ## Clear cache
 
@@ -64,6 +79,11 @@ Service provider подключает команды к Laravel optimizer flow:
 |-----------------|----------------|
 | `php artisan optimize` | `modules:optimize` |
 | `php artisan optimize:clear` | `modules:optimize-clear` |
+
+> Внутри `php artisan optimize` задача `route:cache` выполняется **до**
+> `modules:optimize`, поэтому запускать `optimize` можно только когда state
+> модулей уже доступен (в Docker — после монтирования тома). Порядок деплоя и
+> симптом «все модульные роуты 404» описаны в [Deployment](deployment.md).
 
 ## Scaffold
 

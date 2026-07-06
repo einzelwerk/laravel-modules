@@ -8,8 +8,11 @@ use Ewk\LaravelModules\Application\DTOs\OptimizeModulesResult;
 use Ewk\LaravelModules\Application\Enums\LifecycleOperation;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleRegistryCacheInterface;
+use Ewk\LaravelModules\Manifest\VO\Module;
 use Ewk\LaravelModules\Registry\ModuleRegistrySnapshotBuilder;
+use Ewk\LaravelModules\Support\LocalFilesystem;
 use Ewk\LaravelModules\Support\Logging\NullModuleDiagnostics;
+use Ewk\LaravelModules\Support\ModuleStatePaths;
 use Throwable;
 
 final readonly class OptimizeModulesUseCase
@@ -17,6 +20,8 @@ final readonly class OptimizeModulesUseCase
     public function __construct(
         private ModuleRegistrySnapshotBuilder $builder,
         private ModuleRegistryCacheInterface $cache,
+        private ModuleStatePaths $statePaths,
+        private LocalFilesystem $filesystem,
         private ModuleDiagnosticsInterface $diagnostics = new NullModuleDiagnostics(),
     ) {}
 
@@ -26,13 +31,24 @@ final readonly class OptimizeModulesUseCase
 
         try {
             $snapshot = $this->builder->build();
-            $cachePath = $this->cache->write($snapshot->all());
+            $modules = $snapshot->all();
+            $cachePath = $this->cache->write($modules);
 
             $this->diagnostics->lifecycleSucceeded(LifecycleOperation::Optimize);
+
+            $enabledCount = \count(array_filter(
+                $modules,
+                static fn(Module $module): bool => $module->isEnabled(),
+            ));
+            $stateRoot = $this->statePaths->root();
 
             return new OptimizeModulesResult(
                 path: $cachePath,
                 count: $snapshot->count(),
+                enabledCount: $enabledCount,
+                disabledCount: $snapshot->count() - $enabledCount,
+                stateRoot: $stateRoot,
+                stateRootExists: $this->filesystem->isDirectory($stateRoot),
             );
         } catch (Throwable $e) {
             $this->diagnostics->lifecycleFailed(LifecycleOperation::Optimize, exception: $e);

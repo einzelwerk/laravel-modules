@@ -1,4 +1,4 @@
-[← Diagnostic Logging](logging.md) · [Back to README](../README.md) · [CLI →](cli.md)
+[← Diagnostic Logging](logging.md) · [Back to README](../README.md) · [Deployment →](deployment.md)
 
 # Octane Compatibility
 
@@ -120,4 +120,5 @@ MoonShine admin UI (реализован, optional — см. [docs/moonshine.md]
 - [Feature Toggles](feature-toggles.md) — scoped repository и per-request значения.
 - [Architecture](architecture.md) — registry, snapshot, loader pipeline, lifecycle.
 - [Diagnostic Logging](logging.md) — `modules.logging` тоже читается на старте воркера.
+- [Deployment](deployment.md) — порядок кеширования в Docker и симптом «все роуты 404».
 - [CLI](cli.md) — команды, после которых нужен `octane:reload`.
