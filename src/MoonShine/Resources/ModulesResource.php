@@ -39,11 +39,18 @@ use MoonShine\MenuManager\Attributes\CanSee;
  * default delete/mass-delete are no-op stubs because removal is exposed only as
  * an explicit Backup-only action.
  *
- * Menu visibility is config-driven: the `#[CanSee('menuVisible')]` attribute makes
- * MoonShine's menu autoloader re-evaluate {@see self::menuVisible()} per request
- * (state flushed on `RequestHandled`), so toggling `modules.moonshine.menu` takes
- * effect without a rebuild. The `modules` alias keeps the URI key clean
- * (`modules` instead of `modules-resource`).
+ * The menu item is config-driven via the `modules.moonshine.menu` section: the
+ * `#[CanSee('menuVisible')]` attribute makes MoonShine's menu autoloader
+ * re-evaluate {@see self::menuVisible()} per request (state flushed on
+ * `RequestHandled`), so toggling `menu.visible` takes effect without a rebuild,
+ * while the {@see \MoonShine\Contracts\MenuManager\MenuFillerContract} method
+ * overrides (`getTitle()`, `getIcon()`,
+ * `getGroup()`, `getGroupIcon()`, `getPosition()`) read `menu.title` / `menu.icon`
+ * / `menu.group` / `menu.group_icon` / `menu.order`. Attribute counterparts
+ * (`#[Icon]`, `#[Group]`, `#[Order]`) are deliberately not used — they are static
+ * and would shadow these config-driven fallbacks. Malformed config values fall
+ * back to the defaults instead of being coerced. The `modules` alias keeps the
+ * URI key clean (`modules` instead of `modules-resource`).
  *
  * @extends CrudResource<CoreContract, ModuleAdminDto, ModuleIndexPage, ModuleFormPage, ModuleDetailPage>
  */
@@ -71,7 +78,61 @@ final class ModulesResource extends CrudResource
      */
     public function menuVisible(): bool
     {
-        return $this->config->get('modules.moonshine.menu', true) === true;
+        return $this->config->get('modules.moonshine.menu.visible', true) === true;
+    }
+
+    /**
+     * Menu label from `modules.moonshine.menu.title`; anything but a non-empty
+     * string falls back to 'Modules' (Laravel config, not external JSON — garbage
+     * degrades to the default instead of failing).
+     */
+    #[Override]
+    public function getTitle(): string
+    {
+        $title = $this->config->get('modules.moonshine.menu.title');
+
+        return \is_string($title) && $title !== '' ? $title : 'Modules';
+    }
+
+    #[Override]
+    public function getIcon(): ?string
+    {
+        return $this->menuString('icon');
+    }
+
+    #[Override]
+    public function getGroup(): ?string
+    {
+        return $this->menuString('group');
+    }
+
+    #[Override]
+    public function getGroupIcon(): ?string
+    {
+        return $this->menuString('group_icon');
+    }
+
+    /**
+     * Menu position from `modules.moonshine.menu.order`; non-int values keep the
+     * parent default.
+     */
+    #[Override]
+    public function getPosition(): int
+    {
+        $order = $this->config->get('modules.moonshine.menu.order');
+
+        return \is_int($order) ? $order : parent::getPosition();
+    }
+
+    /**
+     * Optional string key of `modules.moonshine.menu.*`: non-empty string or the
+     * null default.
+     */
+    private function menuString(string $key): ?string
+    {
+        $value = $this->config->get('modules.moonshine.menu.' . $key);
+
+        return \is_string($value) && $value !== '' ? $value : null;
     }
 
     /**

@@ -109,3 +109,4 @@ The `modules:optimize` cache stores discovery data only (manifest descriptors an
 - Editing `module.json` by hand on an installed module bypasses validation; in runtime code go through `writeManifest()`, and rebuild the discovery cache afterwards.
 - Don't mirror schema defaults into `settings.values` — missing keys intentionally fall back to the schema default.
 - Don't field-patch `source` partially: rewriting module bytes (install/update) must rewrite provenance as a whole.
+- `state.json` parsing is as strict as the manifest: unknown keys at the top level, under `settings`, or inside `source` throw `InvalidModuleStateException` — don't stash custom fields there.

@@ -21,12 +21,28 @@ return [
     // Optional MoonShine admin UI. Requires the full MoonShine v4 stack
     // (moonshine/moonshine) in the host; without it the package core loads
     // normally and this section is simply ignored. `enabled` gates registration
-    // of the `ModulesResource` and its Index/Form/Detail pages; `menu` gates
-    // whether the resource appears in MoonShine's auto-loaded menu (re-evaluated
-    // per request via `#[CanSee]`). See docs/moonshine.md.
+    // of the `ModulesResource` and its Index/Form/Detail pages. The `menu`
+    // section shapes the auto-loaded menu item:
+    //   - `visible`    show the item in MoonShine's auto-loaded menu
+    //                  (re-evaluated per request via `#[CanSee]`); when false
+    //                  the resource stays routable, so the host may add its own
+    //                  `MenuItem::make(ModulesResource::class)` to its Layout;
+    //   - `title`      menu label, null falls back to 'Modules';
+    //   - `icon`       MoonShine icon name (e.g. 'squares-2x2'), null = no icon;
+    //   - `group`      menu group label, null keeps the item outside groups;
+    //   - `group_icon` icon of that group (used only when `group` is set);
+    //   - `order`      integer position in the menu, null keeps the default.
+    // See docs/moonshine.md.
     'moonshine' => [
         'enabled' => true,
-        'menu' => true,
+        'menu' => [
+            'visible' => true,
+            'title' => null,
+            'icon' => null,
+            'group' => null,
+            'group_icon' => null,
+            'order' => null,
+        ],
     ],
     // Opt-in diagnostic logging for module discovery, caching, the loader
     // pipeline and lifecycle operations. Off by default: the package core stays

@@ -202,14 +202,89 @@ final class ModulesResourceTest extends TestCase
     #[Test]
     public function menuVisibilityFollowsTheConfigFlag(): void
     {
-        $registry = new FakeModuleRegistry();
-        $state = Mockery::mock(ModuleStateRepositoryInterface::class);
-
-        $visible = $this->makeResource($registry, $state, new Repository(['modules' => ['moonshine' => ['menu' => true]]]));
-        $hidden = $this->makeResource($registry, $state, new Repository(['modules' => ['moonshine' => ['menu' => false]]]));
+        $visible = $this->makeMenuResource(['visible' => true]);
+        $hidden = $this->makeMenuResource(['visible' => false]);
 
         self::assertTrue($visible->menuVisible());
         self::assertFalse($hidden->menuVisible());
+    }
+
+    #[Test]
+    public function menuFillerMethodsReadTheMenuConfigSection(): void
+    {
+        $resource = $this->makeMenuResource([
+            'visible' => true,
+            'title' => 'Модули',
+            'icon' => 'squares-2x2',
+            'group' => 'System',
+            'group_icon' => 'cog-6-tooth',
+            'order' => 42,
+        ]);
+
+        self::assertSame('Модули', $resource->getTitle());
+        self::assertSame('squares-2x2', $resource->getIcon());
+        self::assertSame('System', $resource->getGroup());
+        self::assertSame('cog-6-tooth', $resource->getGroupIcon());
+        self::assertSame(42, $resource->getPosition());
+    }
+
+    #[Test]
+    public function menuFillerMethodsFallBackToDefaultsForNullValues(): void
+    {
+        $resource = $this->makeMenuResource([
+            'visible' => true,
+            'title' => null,
+            'icon' => null,
+            'group' => null,
+            'group_icon' => null,
+            'order' => null,
+        ]);
+
+        $this->assertMenuDefaults($resource);
+    }
+
+    #[Test]
+    public function menuFillerMethodsFallBackToDefaultsWhenTheSectionIsMissing(): void
+    {
+        $resource = $this->makeResource(new FakeModuleRegistry(), config: new Repository([]));
+
+        self::assertTrue($resource->menuVisible());
+        $this->assertMenuDefaults($resource);
+    }
+
+    #[Test]
+    public function menuFillerMethodsIgnoreMalformedConfigValues(): void
+    {
+        $resource = $this->makeMenuResource([
+            'title' => ['not', 'a', 'string'],
+            'icon' => 123,
+            'group' => '',
+            'group_icon' => false,
+            'order' => '5',
+        ]);
+
+        $this->assertMenuDefaults($resource);
+    }
+
+    private function assertMenuDefaults(ModulesResource $resource): void
+    {
+        self::assertSame('Modules', $resource->getTitle());
+        self::assertNull($resource->getIcon());
+        self::assertNull($resource->getGroup());
+        self::assertNull($resource->getGroupIcon());
+        // The parent MenuFillerConcern default position.
+        self::assertSame(1, $resource->getPosition());
+    }
+
+    /**
+     * @param array<string, mixed> $menu
+     */
+    private function makeMenuResource(array $menu): ModulesResource
+    {
+        return $this->makeResource(
+            new FakeModuleRegistry(),
+            config: new Repository(['modules' => ['moonshine' => ['enabled' => true, 'menu' => $menu]]]),
+        );
     }
 
     /**
@@ -240,6 +315,6 @@ final class ModulesResourceTest extends TestCase
 
     private function config(): Repository
     {
-        return new Repository(['modules' => ['moonshine' => ['enabled' => true, 'menu' => true]]]);
+        return new Repository(['modules' => ['moonshine' => ['enabled' => true, 'menu' => ['visible' => true]]]]);
     }
 }

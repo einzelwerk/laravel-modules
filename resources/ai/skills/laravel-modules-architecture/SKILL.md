@@ -58,7 +58,7 @@ php artisan make:dto CreatePost --module=blog         # Application/DTOs/CreateP
 php artisan make:vo Money --module=blog               # Domain/VO/Money.php
 ```
 
-Suffix rules: `UseCase`, `Action`, `Query`, `Dto` are appended automatically (and never duplicated); `make:vo` keeps the name as-is — value objects carry no suffix.
+Suffix rules: `UseCase`, `Action`, `Query`, `Dto` are appended automatically (and never duplicated); `make:vo` keeps the name as-is — value objects carry no suffix. Generated UseCases, Actions, and Queries expose `execute()`; `__invoke()` is reserved for controllers.
 
 Native Laravel generators also accept `--module` (`make:model Post --module=blog -mfs`, `make:controller`, `make:request`, and 22 commands total) and place files into the module's conventional directories.
 
