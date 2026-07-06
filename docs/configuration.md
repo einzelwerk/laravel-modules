@@ -227,7 +227,8 @@ composer require moonshine/moonshine
 > команда из двух пакетов нужна лишь для lightweight-сценария (bridge без CRUD/UI). По
 > этой причине `composer.json` пакета в `suggest` указывает только `moonshine/moonshine`.
 
-UI настраивается секцией `modules.moonshine` (`enabled`, `menu`) — детали в
+UI настраивается секцией `modules.moonshine`: `enabled` плюс вложенная секция
+`menu` (`visible`, `title`, `icon`, `group`, `group_icon`, `order`) — детали в
 [docs/moonshine.md](moonshine.md).
 
 Обе интеграции optional. Пакет включает их только при наличии нужных classes/interfaces.
