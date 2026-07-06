@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
 use Ewk\LaravelModules\Loaders\VO\LoadReport;
 use Ewk\LaravelModules\Loaders\VO\PipelineRunSummary;
@@ -291,7 +292,7 @@ arch('ai-install command goes through its use case, not filesystem services')
     ->not->toUse([
         ModuleDirectoryOperations::class,
         LocalFilesystem::class,
-        'Illuminate\Filesystem\Filesystem',
+        Filesystem::class,
     ]);
 
 arch('exceptions implement ModuleExceptionInterface')
