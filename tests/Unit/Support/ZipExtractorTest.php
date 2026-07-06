@@ -94,6 +94,24 @@ final class ZipExtractorTest extends TestCase
     }
 
     #[Test]
+    public function extractThrowsOnSymlinkEntryAndExtractsNothing(): void
+    {
+        $zipPath = $this->createZipWithSymlink();
+        $target = $this->tempDir . '/target';
+
+        try {
+            $this->extractor->extract($zipPath, $target);
+            $this->fail('Expected ModuleArchiveException');
+        } catch (ModuleArchiveException $exception) {
+            $this->assertMatchesRegularExpression('/symlink/', $exception->getMessage());
+        }
+
+        // Entries are validated before extraction starts, so nothing may have
+        // been written.
+        $this->assertDirectoryDoesNotExist($target);
+    }
+
+    #[Test]
     public function extractToTempCleansUpOnError(): void
     {
         $corruptPath = $this->tempDir . '/corrupt.zip';
@@ -130,6 +148,23 @@ final class ZipExtractorTest extends TestCase
         $zip = new ZipArchive();
         $zip->open($zipPath, ZipArchive::CREATE);
         $zip->addFromString('../../../etc/passwd', 'evil');
+        $zip->close();
+
+        return $zipPath;
+    }
+
+    private function createZipWithSymlink(): string
+    {
+        $zipPath = $this->tempDir . '/symlink.zip';
+        $zip = new ZipArchive();
+        $zip->open($zipPath, ZipArchive::CREATE);
+        $zip->addFromString('module.json', '{}');
+        // A symlink pointing at the filesystem root plus a file under it: the
+        // classic escape that clean entry names do not catch. The Unix mode
+        // (0120777 = symlink) sits in the high 16 bits of the external attributes.
+        $zip->addFromString('evil', '/');
+        $zip->setExternalAttributesName('evil', ZipArchive::OPSYS_UNIX, 0120777 << 16);
+        $zip->addFromString('evil/escape.txt', 'outside');
         $zip->close();
 
         return $zipPath;

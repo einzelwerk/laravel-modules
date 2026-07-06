@@ -10,6 +10,10 @@ use ZipArchive;
 
 final readonly class ZipExtractor
 {
+    private const int UNIX_FILE_TYPE_MASK = 0170000;
+
+    private const int UNIX_SYMLINK_TYPE = 0120000;
+
     public function __construct(
         private LocalFilesystem $filesystem,
     ) {}
@@ -26,7 +30,7 @@ final readonly class ZipExtractor
         }
 
         try {
-            $this->assertNoPathTraversal($zip, $zipPath);
+            $this->assertSafeEntries($zip, $zipPath);
 
             if (! $this->filesystem->isDirectory($targetDir) && ! $this->filesystem->makeDirectory($targetDir, ModulePermissions::DIRECTORY, true)) {
                 throw ModuleArchiveException::forPath($zipPath, "failed to create target directory [{$targetDir}].");
@@ -65,7 +69,7 @@ final readonly class ZipExtractor
         }
     }
 
-    private function assertNoPathTraversal(ZipArchive $zip, string $zipPath): void
+    private function assertSafeEntries(ZipArchive $zip, string $zipPath): void
     {
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $entryName = $zip->getNameIndex($i);
@@ -84,6 +88,34 @@ final readonly class ZipExtractor
             ) {
                 throw ModuleArchiveException::zipSlip($zipPath, $entryName);
             }
+
+            if ($this->isSymlinkEntry($zip, $i)) {
+                throw ModuleArchiveException::symlinkEntry($zipPath, $entryName);
+            }
         }
+    }
+
+    /**
+     * A symlink entry escapes the target directory even when every entry NAME
+     * is clean: `evil -> /` followed by a file entry `evil/x` writes outside
+     * the extraction root. The Unix file mode lives in the high 16 bits of the
+     * entry's external attributes.
+     */
+    private function isSymlinkEntry(ZipArchive $zip, int $index): bool
+    {
+        $opsys = 0;
+        $attributes = 0;
+
+        if (! $zip->getExternalAttributesIndex($index, $opsys, $attributes)) {
+            return false;
+        }
+
+        // The by-ref out params are untyped for static analysis; only a Unix
+        // integer attribute word carries a file mode worth inspecting.
+        if ($opsys !== ZipArchive::OPSYS_UNIX || ! \is_int($attributes)) {
+            return false;
+        }
+
+        return (($attributes >> 16) & self::UNIX_FILE_TYPE_MASK) === self::UNIX_SYMLINK_TYPE;
     }
 }

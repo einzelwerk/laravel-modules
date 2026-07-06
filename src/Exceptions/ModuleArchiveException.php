@@ -24,4 +24,9 @@ final class ModuleArchiveException extends RuntimeException implements ModuleExc
     {
         return new self("Archive [{$archivePath}] contains unsafe entry [{$entryName}]: path traversal detected.");
     }
+
+    public static function symlinkEntry(string $archivePath, string $entryName): self
+    {
+        return new self("Archive [{$archivePath}] contains unsafe entry [{$entryName}]: symlink entries are not allowed.");
+    }
 }
