@@ -104,7 +104,7 @@ final readonly class InstallModuleUseCase
 
                     throw ModuleInstallException::forModule(
                         $moduleName,
-                        'persistence failed after copy, rolled back target directory.' . $cleanupNote,
+                        'persistence failed after copy.' . $cleanupNote,
                         $e,
                     );
                 }

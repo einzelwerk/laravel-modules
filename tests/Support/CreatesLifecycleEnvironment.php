@@ -79,6 +79,7 @@ trait CreatesLifecycleEnvironment
             layout: new ModuleLayout(),
             stateRepository: $stateRepo,
             basePath: $this->tempDir,
+            exceptionHandler: new SpyExceptionHandler(),
         );
     }
 
@@ -96,6 +97,7 @@ trait CreatesLifecycleEnvironment
             ),
             manifests: $manifests,
             sorter: new TopologicalSorter(),
+            exceptionHandler: new SpyExceptionHandler(),
         );
     }
 

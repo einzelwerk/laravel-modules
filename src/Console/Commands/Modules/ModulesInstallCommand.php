@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Console\Commands\Modules;
 
 use Ewk\LaravelModules\Application\UseCases\InstallModuleUseCase;
+use Ewk\LaravelModules\Console\Concerns\WarnsAboutStaleRouteCache;
 use Ewk\LaravelModules\Contracts\ModuleExceptionInterface;
 use Illuminate\Console\Command;
 use Illuminate\Console\ConfirmableTrait;
+use Illuminate\Foundation\Application;
 
 final class ModulesInstallCommand extends Command
 {
     use ConfirmableTrait;
+    use WarnsAboutStaleRouteCache;
 
     protected $signature = 'modules:install
         {source : Path to .zip archive}
@@ -21,7 +24,7 @@ final class ModulesInstallCommand extends Command
 
     protected $description = 'Install a module from an archive';
 
-    public function handle(InstallModuleUseCase $useCase): int
+    public function handle(InstallModuleUseCase $useCase, Application $app): int
     {
         if (! $this->confirmToProceed()) {
             return self::FAILURE;
@@ -46,6 +49,7 @@ final class ModulesInstallCommand extends Command
             $this->components->twoColumnDetail('Enabled', $result->enabled ? 'Yes' : 'No');
             $this->newLine();
             $this->components->warn('Run `php artisan migrate` to apply module migrations.');
+            $this->warnWhenRouteCacheIsStale($app);
 
             return self::SUCCESS;
         } catch (ModuleExceptionInterface $e) {

@@ -124,6 +124,7 @@ final readonly class PostController
 | [Feature Toggles](docs/feature-toggles.md) | Runtime settings API |
 | [Logging](docs/logging.md) | Opt-in диагностический слой и каталог событий |
 | [Octane](docs/octane.md) | Octane worker contract и reload-операционка |
+| [Deployment](docs/deployment.md) | Docker-контракт деплоя и порядок кеширования |
 | [CLI](docs/cli.md) | Реализованные Artisan-команды |
 | [AI Skills](docs/ai-skills.md) | Поставляемые Agent Skills и `modules:ai-install` |
 | [Contributing](docs/contributing.md) | Quality gates и PR rules |

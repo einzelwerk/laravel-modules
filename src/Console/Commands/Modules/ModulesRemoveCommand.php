@@ -6,13 +6,16 @@ namespace Ewk\LaravelModules\Console\Commands\Modules;
 
 use Ewk\LaravelModules\Application\Enums\RemoveStrategy;
 use Ewk\LaravelModules\Application\UseCases\RemoveModuleUseCase;
+use Ewk\LaravelModules\Console\Concerns\WarnsAboutStaleRouteCache;
 use Ewk\LaravelModules\Contracts\ModuleExceptionInterface;
 use Illuminate\Console\Command;
 use Illuminate\Console\ConfirmableTrait;
+use Illuminate\Foundation\Application;
 
 final class ModulesRemoveCommand extends Command
 {
     use ConfirmableTrait;
+    use WarnsAboutStaleRouteCache;
 
     protected $signature = 'modules:remove
         {name : The module name to remove}
@@ -21,7 +24,7 @@ final class ModulesRemoveCommand extends Command
 
     protected $description = 'Remove a module';
 
-    public function handle(RemoveModuleUseCase $useCase): int
+    public function handle(RemoveModuleUseCase $useCase, Application $app): int
     {
         if (! $this->confirmToProceed()) {
             return self::FAILURE;
@@ -47,6 +50,8 @@ final class ModulesRemoveCommand extends Command
             } else {
                 $this->components->twoColumnDetail('Backup', 'No backup (permanently deleted)');
             }
+
+            $this->warnWhenRouteCacheIsStale($app);
 
             return self::SUCCESS;
         } catch (ModuleExceptionInterface $e) {

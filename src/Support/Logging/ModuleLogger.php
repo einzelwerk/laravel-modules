@@ -114,6 +114,28 @@ final readonly class ModuleLogger implements ModuleDiagnosticsInterface
         ]);
     }
 
+    public function moduleSkipped(string $module, string $reason, ?Throwable $exception = null): void
+    {
+        // A skipped module is a degradation the app survives (fail-open), so it
+        // is a WARNING; the underlying exception is additionally reported through
+        // the host ExceptionHandler by the call site.
+        if (! $this->shouldLog(self::CATEGORY_DISCOVERY, LogLevel::WARNING)) {
+            return;
+        }
+
+        $context = [
+            'module' => $module,
+            'reason' => $reason,
+        ];
+
+        if ($exception instanceof Throwable) {
+            $context['exception'] = $exception;
+            $context['message'] = $exception->getMessage();
+        }
+
+        $this->write(LogLevel::WARNING, LogEvent::DiscoveryModuleSkipped->value, $context);
+    }
+
     public function discoveryCompleted(int $total, int $enabled, int $disabled): void
     {
         if (! $this->shouldLog(self::CATEGORY_DISCOVERY, LogLevel::DEBUG)) {

@@ -6,6 +6,8 @@ namespace Ewk\LaravelModules\Tests\Feature\MoonShine;
 
 use Ewk\LaravelModules\Contracts\ModuleRegistryInterface;
 use Ewk\LaravelModules\MoonShine\Pages\ModuleDetailPage;
+use Ewk\LaravelModules\Tests\Fixtures\MoonShineModules\Alpha\MoonShine\Pages\AlphaDashboardPage;
+use Ewk\LaravelModules\Tests\Fixtures\MoonShineModules\Alpha\MoonShine\Resources\AlphaFirstResource;
 use Ewk\LaravelModules\MoonShine\Pages\ModuleFormPage;
 use Ewk\LaravelModules\MoonShine\Pages\ModuleIndexPage;
 use Ewk\LaravelModules\MoonShine\Resources\ModulesResource;
@@ -23,8 +25,9 @@ use PHPUnit\Framework\Attributes\Test;
 
 /**
  * Covers config-/stack-gated registration of the admin UI on the MoonShine core.
- * The per-module autoload bridge runs whenever core is present; the admin resource
- * and its pages are registered only when `modules.moonshine.enabled` is true.
+ * The module resource/page bridge runs whenever core is present; the admin
+ * resource and its pages are registered only when `modules.moonshine.enabled`
+ * is true.
  */
 #[Group('feature')]
 final class ModuleAdminRegistrationTest extends TestCase
@@ -35,7 +38,10 @@ final class ModuleAdminRegistrationTest extends TestCase
     public function registersResourceAndPagesWhenEnabled(): void
     {
         $core = $this->core();
-        $core->shouldReceive('autoload')->andReturnSelf();
+        // The module bridge registers the fixture module's classes first...
+        $core->shouldReceive('resources')->once()->with([AlphaFirstResource::class])->andReturnSelf();
+        $core->shouldReceive('pages')->once()->with([AlphaDashboardPage::class])->andReturnSelf();
+        // ...and the admin UI registers its own resource and pages.
         $core->shouldReceive('resources')->once()->with([ModulesResource::class])->andReturnSelf();
         $core->shouldReceive('pages')->once()
             ->with([ModuleIndexPage::class, ModuleFormPage::class, ModuleDetailPage::class])
@@ -45,14 +51,14 @@ final class ModuleAdminRegistrationTest extends TestCase
     }
 
     #[Test]
-    public function skipsResourceRegistrationButKeepsAutoloadWhenDisabled(): void
+    public function skipsAdminRegistrationButKeepsModuleBridgeWhenDisabled(): void
     {
         $core = $this->core();
-        // The per-module autoload bridge must still run for the enabled module...
-        $core->shouldReceive('autoload')->once()->with('App\\Modules\\Blog')->andReturnSelf();
-        // ...but the admin resource/pages must not be registered.
-        $core->shouldNotReceive('resources');
-        $core->shouldNotReceive('pages');
+        // The module bridge must still run for the enabled module; the strict
+        // once()/with() pair also proves the admin resource/pages are NOT
+        // registered — any extra resources()/pages() call would fail the mock.
+        $core->shouldReceive('resources')->once()->with([AlphaFirstResource::class])->andReturnSelf();
+        $core->shouldReceive('pages')->once()->with([AlphaDashboardPage::class])->andReturnSelf();
 
         $this->bootWithCore($core, enabled: false);
     }
@@ -77,7 +83,12 @@ final class ModuleAdminRegistrationTest extends TestCase
     private function registry(): FakeModuleRegistry
     {
         $registry = new FakeModuleRegistry();
-        $registry->add(ModuleFactory::make(name: 'blog', namespace: 'App\\Modules\\Blog', enabled: true));
+        $registry->add(ModuleFactory::make(
+            name: 'alpha',
+            enabled: true,
+            path: \dirname(__DIR__, 2) . '/Fixtures/MoonShineModules/Alpha',
+            namespace: 'Ewk\\LaravelModules\\Tests\\Fixtures\\MoonShineModules\\Alpha',
+        ));
 
         return $registry;
     }

@@ -109,6 +109,26 @@ $this->app->tag([TranslationLoader::class], ModuleLoaderServiceProvider::LOADER_
 
 `modules:optimize` пишет cache payload атомарно через temp file, flush и rename. `modules:optimize-clear` удаляет его и сбрасывает in-memory registry.
 
+### Изоляция ошибок registry (fail-open)
+
+Ошибка одного модуля не роняет всё приложение — blast radius ограничен самим
+модулем, валидация при этом остаётся строгой:
+
+- **Cache-путь** — модуль, чей manifest не прошёл ревалидацию из кеша, чей
+  `state.json` невалиден или чья директория исчезла с диска, **пропускается**;
+  остальные модули загружаются.
+- **Fresh-scan-путь** — то же самое на уровне `ModuleRegistrySnapshotBuilder`:
+  битый manifest/state пропускает только этот модуль. Сам
+  `ModuleManifestRepository` остаётся строгим — изоляция живёт на уровне билдера.
+- **Pipeline boot** — если разрешение registry падает целиком (повреждённый
+  cache payload, несортируемый граф зависимостей), `ModuleLoaderPipeline::boot()`
+  репортит ошибку и грузит ноль модулей вместо фатала на boot.
+
+Каждый пропуск идёт по двойному каналу: diagnostics-событие
+`discovery.module.skipped` (см. [Logging](logging.md)) **плюс**
+`ExceptionHandler::report()` с typed `ModuleRegistryException` — дополнительно к
+host error tracker'у, а не вместо него.
+
 ## Feature runtime
 
 `FeatureRepositoryInterface` биндится как scoped. Это сохраняет request-level cache совместимым с Octane-style runtimes и предотвращает stale feature values между requests.
@@ -117,9 +137,9 @@ Feature values читаются из `state.json`, а не из production regis
 
 ## Optional MoonShine bridge
 
-MoonShine autoload не является pipeline loader. `ModuleLoaderServiceProvider` регистрирует `MoonShineModuleAutoloader` только когда существует `MoonShine\Contracts\Core\DependencyInjection\CoreContract`.
+MoonShine-мост не является pipeline loader. `ModuleLoaderServiceProvider` регистрирует `MoonShineModuleAutoloader` только когда существует `MoonShine\Contracts\Core\DependencyInjection\CoreContract`.
 
-Bridge ставит package-style `callAfterResolving()` hook, поэтому работает и когда MoonShine core уже resolved. После resolve MoonShine core bridge вызывает `$core->autoload($module->namespace)` для каждого enabled-модуля.
+Bridge ставит package-style `callAfterResolving()` hook, поэтому работает и когда MoonShine core уже resolved. После resolve MoonShine core `ModuleResourceDiscovery` находит конкретные `ResourceContract`/`PageContract`-классы в деревьях всех enabled-модулей, а `MoonShineModuleAutoloader` регистрирует их одним явным вызовом `$core->resources([...])->pages([...])` (vendor-канал `$core->autoload()` не используется: он мемоизирует первый namespace-скан и терял бы все модули после первого — см. [MoonShine](moonshine.md)).
 
 ## Lifecycle layer
 

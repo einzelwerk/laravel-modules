@@ -56,6 +56,21 @@ final class ModulesDisableCommandTest extends TestCase
     }
 
     #[Test]
+    public function disableWarnsAboutStaleRouteCacheWhenRoutesAreCached(): void
+    {
+        $this->writeManifest('blog', enabled: true);
+        $this->app?->useBootstrapPath($this->tempDir . '/bootstrap');
+        file_put_contents($this->tempDir . '/bootstrap/cache/routes-v7.php', '<?php return [];');
+        // Testbench probes routesAreCached() during setup and the framework
+        // memoizes the answer; drop it so the command sees the file above.
+        $this->app?->forgetInstance('routes.cached');
+
+        $this->artisanCommand('modules:disable blog')
+            ->assertSuccessful()
+            ->expectsOutputToContain('route:cache');
+    }
+
+    #[Test]
     public function disableFailsWhenAlreadyDisabled(): void
     {
         $this->writeManifest('blog', enabled: false);

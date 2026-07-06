@@ -15,18 +15,24 @@ final readonly class PartialModuleRollback
     ) {}
 
     /**
-     * @return string Cleanup note (empty if state cleanup succeeded)
+     * @return string Human-readable rollback outcome, appended to the failure
+     *                message by the calling use case. Never claims success it
+     *                cannot verify: a target directory that survived deletion
+     *                is reported as such, so the operator knows a retry will
+     *                hit ModuleAlreadyExistsException until it is removed.
      */
     public function rollback(string $moduleName, string $targetPath): string
     {
-        $this->directoryOps->tryDeleteDirectory($targetPath);
+        $note = $this->directoryOps->tryDeleteDirectory($targetPath)
+            ? ' Rolled back target directory.'
+            : " Target directory [{$targetPath}] could not be removed — remove it manually before retrying.";
 
         try {
             $this->stateRepository->delete($moduleName);
         } catch (Throwable $cleanupError) {
-            return ' State cleanup also failed: ' . $cleanupError->getMessage();
+            $note .= ' State cleanup also failed: ' . $cleanupError->getMessage();
         }
 
-        return '';
+        return $note;
     }
 }

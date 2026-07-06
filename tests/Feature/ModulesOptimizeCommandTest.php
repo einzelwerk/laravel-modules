@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Feature;
 
 use Ewk\LaravelModules\Application\Support\LifecycleRegistryInvalidator;
+use Ewk\LaravelModules\Tests\Support\SpyExceptionHandler;
 use Ewk\LaravelModules\Application\UseCases\ClearModulesOptimizeCacheUseCase;
 use Ewk\LaravelModules\Application\UseCases\OptimizeModulesUseCase;
 use Ewk\LaravelModules\Console\Commands\Modules\ModulesOptimizeClearCommand;
 use Ewk\LaravelModules\Console\Commands\Modules\ModulesOptimizeCommand;
+use Ewk\LaravelModules\Exceptions\ModuleCacheWriteException;
 use Ewk\LaravelModules\Manifest\ManifestDocumentReader;
 use Ewk\LaravelModules\Manifest\ManifestSettingsValidator;
 use Ewk\LaravelModules\Manifest\ManifestValidator;
@@ -63,7 +65,12 @@ final class ModulesOptimizeCommandTest extends TestCase
         $app->instance(ModuleRegistrySnapshotBuilder::class, $builder);
         $app->instance(ModuleRegistry::class, $registry);
 
-        $optimizeUseCase = new OptimizeModulesUseCase($builder, $cache);
+        $optimizeUseCase = new OptimizeModulesUseCase(
+            $builder,
+            $cache,
+            new ModuleStatePaths(configuredStateRoot: $this->stateRoot, basePath: $this->tempDir),
+            new LocalFilesystem(new Filesystem()),
+        );
         $app->instance(OptimizeModulesUseCase::class, $optimizeUseCase);
 
         $invalidator = new LifecycleRegistryInvalidator($cache, $registry);
@@ -94,6 +101,53 @@ final class ModulesOptimizeCommandTest extends TestCase
         self::assertSame(1, $payload['version']);
         self::assertSame(['blog'], $payload['load_order']);
         self::assertSame('App\\Modules\\Blog', $payload['modules']['blog']['namespace']);
+    }
+
+    #[Test]
+    public function optimizeOutputsEnabledDisabledSplit(): void
+    {
+        $usersPath = $this->tempDir . '/app/Modules/Users';
+        mkdir($usersPath, 0755, true);
+        $this->writeModuleManifest($this->tempDir . '/app/Modules', 'users', schema: []);
+        $this->writeModuleState($this->stateRoot, 'users', false);
+
+        $this->artisanCommand('modules:optimize')
+            ->assertSuccessful()
+            ->expectsOutputToContain('Enabled')
+            ->expectsOutputToContain('Disabled');
+    }
+
+    #[Test]
+    public function optimizeWarnsWhenStateRootIsMissing(): void
+    {
+        (new Filesystem())->deleteDirectory($this->stateRoot);
+
+        $this->artisanCommand('modules:optimize')
+            ->assertSuccessful()
+            ->expectsOutputToContain('does not exist');
+    }
+
+    #[Test]
+    public function optimizeWarnsWhenAllModulesAreDisabled(): void
+    {
+        $this->writeModuleState($this->stateRoot, 'blog', false);
+
+        $this->artisanCommand('modules:optimize')
+            ->assertSuccessful()
+            ->expectsOutputToContain('All discovered modules are disabled');
+    }
+
+    #[Test]
+    public function optimizeThrowsWhenCacheCannotBeWritten(): void
+    {
+        // A directory squatting on the cache file path makes the atomic rename
+        // impossible; the exception must escape the command so a surrounding
+        // `php artisan optimize` fails instead of exiting 0.
+        mkdir($this->tempDir . '/bootstrap/cache/modules.php', 0755, true);
+
+        $this->expectException(ModuleCacheWriteException::class);
+
+        $this->artisanCommand('modules:optimize')->run();
     }
 
     #[Test]
@@ -153,6 +207,7 @@ final class ModulesOptimizeCommandTest extends TestCase
             layout: new ModuleLayout(),
             stateRepository: $this->stateRepository(),
             basePath: $this->tempDir,
+            exceptionHandler: new SpyExceptionHandler(),
         );
     }
 
@@ -181,6 +236,7 @@ final class ModulesOptimizeCommandTest extends TestCase
                 filesystem: new LocalFilesystem(new Filesystem()),
             ),
             sorter: new TopologicalSorter(),
+            exceptionHandler: new SpyExceptionHandler(),
         );
     }
 

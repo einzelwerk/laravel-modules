@@ -97,11 +97,14 @@ final readonly class ModuleDirectoryOperations
         }
     }
 
+    /**
+     * Try-then-verify: the framework's deleteDirectory() returns true even when
+     * the underlying rmdir fails, so the only trustworthy signal is whether the
+     * directory is actually gone afterwards.
+     */
     public function tryDeleteDirectory(string $path): bool
     {
-        if ($this->filesystem->deleteDirectory($path)) {
-            return true;
-        }
+        $this->filesystem->deleteDirectory($path);
 
         return ! $this->filesystem->isDirectory($path);
     }

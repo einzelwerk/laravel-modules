@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Unit\Application\UseCases;
 
 use Ewk\LaravelModules\Application\Enums\LifecycleOperation;
+use Ewk\LaravelModules\Tests\Support\SpyExceptionHandler;
 use Ewk\LaravelModules\Application\UseCases\OptimizeModulesUseCase;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleRegistryCacheInterface;
@@ -74,11 +75,43 @@ final class OptimizeModulesUseCaseTest extends TestCase
             })
             ->andReturn('/path/to/cache/modules.php');
 
-        $useCase = new OptimizeModulesUseCase($this->builder(), $cache);
-        $result = $useCase->execute();
+        $result = $this->useCase($cache)->execute();
 
         self::assertSame('/path/to/cache/modules.php', $result->path);
         self::assertSame(2, $result->count);
+    }
+
+    #[Test]
+    public function reportsEnabledDisabledSplitAndExistingStateRoot(): void
+    {
+        $this->writeModule('users', '1.0.0');
+        $this->writeModule('blog', '1.0.0', enabled: false);
+
+        $cache = Mockery::mock(ModuleRegistryCacheInterface::class);
+        $cache->expects('write')->once()->andReturn('/cache/modules.php');
+
+        $result = $this->useCase($cache)->execute();
+
+        self::assertSame(1, $result->enabledCount);
+        self::assertSame(1, $result->disabledCount);
+        self::assertTrue($result->stateRootExists);
+    }
+
+    #[Test]
+    public function reportsMissingStateRootWhenNoStateWasEverWritten(): void
+    {
+        // Manifest only — no state.json, so the state root directory does not
+        // exist at all (the Docker "optimize before volume mount" marker).
+        $this->writeModuleManifest($this->tempDir . '/app/Modules', 'blog', schema: []);
+
+        $cache = Mockery::mock(ModuleRegistryCacheInterface::class);
+        $cache->expects('write')->once()->andReturn('/cache/modules.php');
+
+        $result = $this->useCase($cache)->execute();
+
+        self::assertFalse($result->stateRootExists);
+        self::assertSame(0, $result->enabledCount);
+        self::assertSame(1, $result->disabledCount);
     }
 
     #[Test]
@@ -89,8 +122,7 @@ final class OptimizeModulesUseCaseTest extends TestCase
         $cache = Mockery::mock(ModuleRegistryCacheInterface::class);
         $cache->expects('write')->once()->andReturn('/cache/modules.php');
 
-        $useCase = new OptimizeModulesUseCase($this->builder(), $cache);
-        $result = $useCase->execute();
+        $result = $this->useCase($cache)->execute();
 
         self::assertSame(1, $result->count);
     }
@@ -106,12 +138,28 @@ final class OptimizeModulesUseCaseTest extends TestCase
         /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
         $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
 
-        $useCase = new OptimizeModulesUseCase($this->builder(), $cache, $diagnostics);
-        $useCase->execute();
+        $this->useCase($cache, $diagnostics)->execute();
 
         $diagnostics->shouldHaveReceived('lifecycleStarted')->once()->with(LifecycleOperation::Optimize);
         $diagnostics->shouldHaveReceived('lifecycleSucceeded')->once()->with(LifecycleOperation::Optimize);
         $diagnostics->shouldNotHaveReceived('lifecycleFailed');
+    }
+
+    private function useCase(
+        ModuleRegistryCacheInterface $cache,
+        ?ModuleDiagnosticsInterface $diagnostics = null,
+    ): OptimizeModulesUseCase {
+        $statePaths = new ModuleStatePaths(
+            configuredStateRoot: $this->stateRoot,
+            basePath: $this->tempDir,
+        );
+        $filesystem = new LocalFilesystem(new Filesystem());
+
+        if ($diagnostics === null) {
+            return new OptimizeModulesUseCase($this->builder(), $cache, $statePaths, $filesystem);
+        }
+
+        return new OptimizeModulesUseCase($this->builder(), $cache, $statePaths, $filesystem, $diagnostics);
     }
 
     private function builder(): ModuleRegistrySnapshotBuilder
@@ -146,16 +194,17 @@ final class OptimizeModulesUseCaseTest extends TestCase
                 filesystem: new LocalFilesystem(new Filesystem()),
             ),
             sorter: new TopologicalSorter(),
+            exceptionHandler: new SpyExceptionHandler(),
         );
     }
 
     /**
      * @param array<string, string> $dependencies
      */
-    private function writeModule(string $name, string $version, array $dependencies = []): void
+    private function writeModule(string $name, string $version, array $dependencies = [], bool $enabled = true): void
     {
         $this->writeModuleManifest($this->tempDir . '/app/Modules', $name, $version, $dependencies, schema: []);
-        $this->writeModuleState($this->stateRoot, $name, values: new stdClass());
+        $this->writeModuleState($this->stateRoot, $name, $enabled, values: new stdClass());
     }
 
 }

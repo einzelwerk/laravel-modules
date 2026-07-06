@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Unit\Registry;
 
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
+use Ewk\LaravelModules\Tests\Support\SpyExceptionHandler;
 use Ewk\LaravelModules\Contracts\ModuleStateRepositoryInterface;
+use Ewk\LaravelModules\Exceptions\InvalidManifestException;
 use Ewk\LaravelModules\Exceptions\InvalidModuleCacheException;
+use Ewk\LaravelModules\Exceptions\InvalidModuleStateException;
+use Ewk\LaravelModules\Exceptions\ModuleRegistryException;
 use Ewk\LaravelModules\Manifest\ManifestSettingsValidator;
 use Ewk\LaravelModules\Manifest\ManifestValidator;
 use Ewk\LaravelModules\Manifest\VO\ModuleState;
@@ -277,16 +281,149 @@ final class ModuleRegistryCacheTest extends TestCase
         $diagnostics->shouldHaveReceived('cacheCleared')->once();
     }
 
-    private function cache(?ModuleDiagnosticsInterface $diagnostics = null): ModuleRegistryCache
+    #[Test]
+    public function skipsModuleWhoseManifestFailsRevalidationAndKeepsTheRest(): void
+    {
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $handler = new SpyExceptionHandler();
+        $cache = $this->cache($diagnostics, $handler);
+
+        $this->writeCachePayload($cache, [
+            'blog' => $this->descriptor('blog'),
+            'broken' => $this->descriptor('broken', manifest: ['schema_version' => 1, 'meta' => ['name' => 'broken']]),
+        ], ['blog', 'broken']);
+
+        $loaded = $cache->load();
+
+        self::assertSame(['blog'], array_keys($loaded['modules']));
+        self::assertCount(1, $loaded['loadOrder']);
+
+        $diagnostics->shouldHaveReceived('moduleSkipped')->once()->with(
+            'broken',
+            Mockery::type('string'),
+            Mockery::type(InvalidManifestException::class),
+        );
+        self::assertCount(1, $handler->reported);
+        self::assertInstanceOf(ModuleRegistryException::class, $handler->reported[0]);
+        self::assertInstanceOf(InvalidManifestException::class, $handler->reported[0]->getPrevious());
+    }
+
+    #[Test]
+    public function skipsModuleWhoseStateFileIsBrokenAndKeepsTheRest(): void
     {
         $stateRepo = $this->createMock(ModuleStateRepositoryInterface::class);
-        $stateRepo->method('readState')->willReturn(ModuleState::defaultDisabled());
+        $stateRepo->method('readState')->willReturnCallback(
+            static function (string $name) {
+                if ($name === 'broken') {
+                    throw InvalidModuleStateException::forModule('broken', 'state.json is corrupted.');
+                }
+
+                return ModuleState::defaultDisabled();
+            },
+        );
+
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $handler = new SpyExceptionHandler();
+        $cache = $this->cache($diagnostics, $handler, $stateRepo);
+
+        $this->writeCachePayload($cache, [
+            'blog' => $this->descriptor('blog'),
+            'broken' => $this->descriptor('broken'),
+        ], ['blog', 'broken']);
+
+        $loaded = $cache->load();
+
+        self::assertSame(['blog'], array_keys($loaded['modules']));
+
+        $diagnostics->shouldHaveReceived('moduleSkipped')->once()->with(
+            'broken',
+            Mockery::type('string'),
+            Mockery::type(InvalidModuleStateException::class),
+        );
+        self::assertCount(1, $handler->reported);
+        self::assertInstanceOf(ModuleRegistryException::class, $handler->reported[0]);
+    }
+
+    #[Test]
+    public function skipsModuleWhoseDirectoryNoLongerExists(): void
+    {
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $handler = new SpyExceptionHandler();
+        $cache = $this->cache($diagnostics, $handler);
+
+        $gone = $this->descriptor('gone');
+        (new Filesystem())->deleteDirectory($gone['path']);
+
+        $this->writeCachePayload($cache, [
+            'blog' => $this->descriptor('blog'),
+            'gone' => $gone,
+        ], ['blog', 'gone']);
+
+        $loaded = $cache->load();
+
+        self::assertSame(['blog'], array_keys($loaded['modules']));
+
+        // No exception exists for a vanished directory — diagnostics only.
+        $diagnostics->shouldHaveReceived('moduleSkipped')->once()->with(
+            'gone',
+            Mockery::pattern('/no longer exists/'),
+        );
+        self::assertSame([], $handler->reported);
+    }
+
+    /**
+     * @param array<string, mixed>|null $manifest
+     *
+     * @return array{path: string, namespace: string, manifest: array<string, mixed>}
+     */
+    private function descriptor(string $name, ?array $manifest = null): array
+    {
+        $path = $this->tempDir . '/app/Modules/' . ucfirst($name);
+
+        if (! is_dir($path)) {
+            mkdir($path, 0755, true);
+        }
+
+        return [
+            'path' => $path,
+            'namespace' => 'App\\Modules\\' . ucfirst($name),
+            'manifest' => $manifest ?? ModuleFactory::make(name: $name)->toDescriptorArray(),
+        ];
+    }
+
+    /**
+     * @param array<string, array{path: string, namespace: string, manifest: array<string, mixed>}> $modules
+     * @param list<string>                                                                          $loadOrder
+     */
+    private function writeCachePayload(ModuleRegistryCache $cache, array $modules, array $loadOrder): void
+    {
+        file_put_contents($cache->cachePath(), '<?php return ' . var_export([
+            'version' => 1,
+            'modules' => $modules,
+            'load_order' => $loadOrder,
+        ], true) . ';');
+    }
+
+    private function cache(
+        ?ModuleDiagnosticsInterface $diagnostics = null,
+        ?SpyExceptionHandler $exceptionHandler = null,
+        ?ModuleStateRepositoryInterface $stateRepository = null,
+    ): ModuleRegistryCache {
+        if ($stateRepository === null) {
+            $stateRepo = $this->createMock(ModuleStateRepositoryInterface::class);
+            $stateRepo->method('readState')->willReturn(ModuleState::defaultDisabled());
+            $stateRepository = $stateRepo;
+        }
 
         return new ModuleRegistryCache(
             validator: new ManifestValidator(new ManifestSettingsValidator()),
             layout: new ModuleLayout(),
-            stateRepository: $stateRepo,
+            stateRepository: $stateRepository,
             basePath: $this->tempDir,
+            exceptionHandler: $exceptionHandler ?? new SpyExceptionHandler(),
             diagnostics: $diagnostics ?? new NullModuleDiagnostics(),
         );
     }

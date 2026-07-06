@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Unit\Manifest;
 
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
+use Ewk\LaravelModules\Tests\Support\SpyExceptionHandler;
 use Ewk\LaravelModules\Exceptions\ModuleNotFoundException;
 use Ewk\LaravelModules\Manifest\ManifestDocumentReader;
 use Ewk\LaravelModules\Manifest\ManifestSettingsValidator;
@@ -78,13 +79,17 @@ final class ModuleRegistryTest extends TestCase
     #[Test]
     public function readsSupportedCacheWhenPresent(): void
     {
+        // The module directory must exist: a cached module whose directory
+        // vanished is skipped by the cache loader.
+        mkdir($this->tempDir . '/app/Modules/Cached', 0755, true);
+
         $cachePath = $this->tempDir . '/bootstrap/cache/modules.php';
         mkdir(\dirname($cachePath), 0755, true);
         file_put_contents($cachePath, '<?php return ' . var_export([
             'version' => 1,
             'modules' => [
                 'cached' => [
-                    'path' => $this->tempDir . '/missing/Cached',
+                    'path' => $this->tempDir . '/app/Modules/Cached',
                     'namespace' => 'App\\Cached',
                     'manifest' => $this->manifest('cached', '1.0.0'),
                 ],
@@ -140,13 +145,17 @@ final class ModuleRegistryTest extends TestCase
     #[Test]
     public function emitsCacheHitWithTheModuleCountOnAWarmLoad(): void
     {
+        // The module directory must exist: a cached module whose directory
+        // vanished is skipped by the cache loader.
+        mkdir($this->tempDir . '/app/Modules/Cached', 0755, true);
+
         $cachePath = $this->tempDir . '/bootstrap/cache/modules.php';
         mkdir(\dirname($cachePath), 0755, true);
         file_put_contents($cachePath, '<?php return ' . var_export([
             'version' => 1,
             'modules' => [
                 'cached' => [
-                    'path' => $this->tempDir . '/missing/Cached',
+                    'path' => $this->tempDir . '/app/Modules/Cached',
                     'namespace' => 'App\\Cached',
                     'manifest' => $this->manifest('cached', '1.0.0'),
                 ],
@@ -202,12 +211,14 @@ final class ModuleRegistryTest extends TestCase
                 ),
                 manifests: $manifests,
                 sorter: new TopologicalSorter(),
+                exceptionHandler: new SpyExceptionHandler(),
             ),
             cache: new ModuleRegistryCache(
                 validator: $validator,
                 layout: $layout,
                 stateRepository: $stateRepo,
                 basePath: $this->tempDir,
+                exceptionHandler: new SpyExceptionHandler(),
             ),
             diagnostics: $diagnostics ?? new NullModuleDiagnostics(),
         );

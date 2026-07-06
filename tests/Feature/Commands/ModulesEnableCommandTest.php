@@ -56,6 +56,31 @@ final class ModulesEnableCommandTest extends TestCase
     }
 
     #[Test]
+    public function enableWarnsAboutStaleRouteCacheWhenRoutesAreCached(): void
+    {
+        $this->writeManifest('blog', enabled: false);
+        $this->app?->useBootstrapPath($this->tempDir . '/bootstrap');
+        file_put_contents($this->tempDir . '/bootstrap/cache/routes-v7.php', '<?php return [];');
+        // Testbench probes routesAreCached() during setup and the framework
+        // memoizes the answer; drop it so the command sees the file above.
+        $this->app?->forgetInstance('routes.cached');
+
+        $this->artisanCommand('modules:enable blog')
+            ->assertSuccessful()
+            ->expectsOutputToContain('route:cache');
+    }
+
+    #[Test]
+    public function enableDoesNotWarnAboutRouteCacheWhenRoutesAreNotCached(): void
+    {
+        $this->writeManifest('blog', enabled: false);
+
+        $this->artisanCommand('modules:enable blog')
+            ->assertSuccessful()
+            ->doesntExpectOutputToContain('route:cache');
+    }
+
+    #[Test]
     public function enableFailsWhenAlreadyEnabled(): void
     {
         $this->writeManifest('blog', enabled: true);
