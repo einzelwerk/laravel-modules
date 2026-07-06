@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Feature;
 
 use Ewk\LaravelModules\Contracts\FeatureRepositoryInterface;
+use Ewk\LaravelModules\Tests\Support\SpyExceptionHandler;
 use Ewk\LaravelModules\Contracts\ModuleManifestRepositoryInterface;
 use Ewk\LaravelModules\Contracts\ModuleRegistryInterface;
 use Ewk\LaravelModules\Contracts\ModuleStateRepositoryInterface;
@@ -143,12 +144,14 @@ final class FeatureRepositoryScopedBindingTest extends TestCase
                 ),
                 manifests: $app->make(ModuleManifestRepositoryInterface::class),
                 sorter: new TopologicalSorter(),
+                exceptionHandler: new SpyExceptionHandler(),
             ),
             cache: new ModuleRegistryCache(
                 validator: $validator,
                 layout: $layout,
                 stateRepository: $stateRepository,
                 basePath: $this->tempDir,
+                exceptionHandler: new SpyExceptionHandler(),
             ),
         ));
 

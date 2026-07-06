@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Unit\Manifest;
 
 use Ewk\LaravelModules\Exceptions\FeatureNotFoundException;
+use Ewk\LaravelModules\Tests\Support\SpyExceptionHandler;
 use Ewk\LaravelModules\Exceptions\FeatureTypeMismatchException;
 use Ewk\LaravelModules\Exceptions\ModuleNotFoundException;
 use Ewk\LaravelModules\Manifest\FeatureRepository;
@@ -176,12 +177,14 @@ final class FeatureRepositoryTest extends TestCase
                 ),
                 manifests: $manifests,
                 sorter: new TopologicalSorter(),
+                exceptionHandler: new SpyExceptionHandler(),
             ),
             cache: new ModuleRegistryCache(
                 validator: $validator,
                 layout: $layout,
                 stateRepository: $stateRepo,
                 basePath: $this->tempDir,
+                exceptionHandler: new SpyExceptionHandler(),
             ),
         );
     }

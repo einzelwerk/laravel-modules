@@ -8,7 +8,9 @@ use Ewk\LaravelModules\Contracts\LoaderInterface;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleRegistryInterface;
 use Ewk\LaravelModules\Exceptions\ModuleLoaderException;
+use Ewk\LaravelModules\Exceptions\ModuleRegistryException;
 use Ewk\LaravelModules\Loaders\Pipeline\ModuleLoaderPipeline;
+use Ewk\LaravelModules\Tests\Support\SpyExceptionHandler;
 use Ewk\LaravelModules\Loaders\VO\LoadReport;
 use Ewk\LaravelModules\Loaders\VO\PipelineRunSummary;
 use Ewk\LaravelModules\Loaders\VO\SkipReason;
@@ -270,6 +272,43 @@ final class ModuleLoaderPipelineTest extends TestCase
             ));
     }
 
+    #[Test]
+    public function bootsZeroModulesAndReportsWhenRegistryResolutionThrows(): void
+    {
+        /** @var ArrayObject<int, array{0: string, 1: string}> $calls */
+        $calls = new ArrayObject();
+
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $handler = new SpyExceptionHandler();
+
+        $pipeline = new ModuleLoaderPipeline(
+            registry: new PipelineThrowingRegistry(new RuntimeException('corrupt cache payload')),
+            loaders: [
+                new PipelineRecordingLoader($calls, 10, 'loader'),
+            ],
+            exceptionHandler: $handler,
+            diagnostics: $diagnostics,
+        );
+
+        // The whole point: a broken registry must not escape pipeline boot.
+        $pipeline->boot();
+
+        self::assertSame([], $calls->getArrayCopy());
+        self::assertCount(1, $handler->reported);
+        self::assertInstanceOf(ModuleRegistryException::class, $handler->reported[0]);
+        self::assertInstanceOf(RuntimeException::class, $handler->reported[0]->getPrevious());
+
+        $diagnostics->shouldHaveReceived('pipelineStarted')->once()->with(0, 1);
+        $diagnostics->shouldHaveReceived('pipelineFinished')
+            ->once()
+            ->with(Mockery::on(
+                static fn(PipelineRunSummary $summary): bool => $summary->modulesEnabled === 0
+                    && $summary->failed === 1
+                    && $summary->applied === 0,
+            ));
+    }
+
     private function fakeExceptionHandler(): ExceptionHandler
     {
         /** @var ExceptionHandler&Mockery\MockInterface $handler */
@@ -278,6 +317,30 @@ final class ModuleLoaderPipelineTest extends TestCase
 
         return $handler;
     }
+}
+
+final readonly class PipelineThrowingRegistry implements ModuleRegistryInterface
+{
+    public function __construct(
+        private Throwable $exception,
+    ) {}
+
+    public function all(): array
+    {
+        throw $this->exception;
+    }
+
+    public function find(string $name): Module
+    {
+        throw $this->exception;
+    }
+
+    public function has(string $name): bool
+    {
+        return false;
+    }
+
+    public function reset(): void {}
 }
 
 final readonly class PipelineStaticReportLoader implements LoaderInterface

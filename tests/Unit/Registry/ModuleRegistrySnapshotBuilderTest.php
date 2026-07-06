@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Unit\Registry;
 
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
+use Ewk\LaravelModules\Exceptions\InvalidManifestException;
+use Ewk\LaravelModules\Exceptions\InvalidModuleStateException;
+use Ewk\LaravelModules\Exceptions\ModuleRegistryException;
+use Ewk\LaravelModules\Tests\Support\SpyExceptionHandler;
 use Ewk\LaravelModules\Manifest\ManifestDocumentReader;
 use Ewk\LaravelModules\Manifest\ManifestSettingsValidator;
 use Ewk\LaravelModules\Manifest\ManifestValidator;
@@ -110,8 +114,67 @@ final class ModuleRegistrySnapshotBuilderTest extends TestCase
         $diagnostics->shouldHaveReceived('discoveryCompleted')->once()->with(2, 2, 0);
     }
 
-    private function builder(?ModuleDiagnosticsInterface $diagnostics = null): ModuleRegistrySnapshotBuilder
+    #[Test]
+    public function skipsModuleWithInvalidManifestAndKeepsTheRest(): void
     {
+        $this->writeModule('blog', '1.0.0');
+        mkdir($this->tempDir . '/app/Modules/Broken', 0755, true);
+        file_put_contents(
+            $this->tempDir . '/app/Modules/Broken/module.json',
+            '{"schema_version": 1, "meta": {"name": "broken"}}',
+        );
+
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $handler = new SpyExceptionHandler();
+
+        $snapshot = $this->builder($diagnostics, $handler)->build();
+
+        self::assertSame(1, $snapshot->count());
+        self::assertSame('blog', $snapshot->find('blog')->name);
+
+        $diagnostics->shouldHaveReceived('moduleSkipped')->once()->with(
+            'Broken',
+            Mockery::type('string'),
+            Mockery::type(InvalidManifestException::class),
+        );
+        self::assertCount(1, $handler->reported);
+        self::assertInstanceOf(ModuleRegistryException::class, $handler->reported[0]);
+        self::assertInstanceOf(InvalidManifestException::class, $handler->reported[0]->getPrevious());
+    }
+
+    #[Test]
+    public function skipsModuleWithBrokenStateFileAndKeepsTheRest(): void
+    {
+        $this->writeModule('blog', '1.0.0');
+        $brokenPath = $this->writeModuleManifest($this->tempDir . '/app/Modules', 'broken', schema: []);
+        self::assertDirectoryExists($brokenPath);
+        // Unknown top-level keys are rejected by the strict state parser.
+        mkdir($this->stateRoot . '/broken', 0755, true);
+        file_put_contents($this->stateRoot . '/broken/state.json', '{"enabled": true, "unexpected": 1}');
+
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $handler = new SpyExceptionHandler();
+
+        $snapshot = $this->builder($diagnostics, $handler)->build();
+
+        self::assertSame(1, $snapshot->count());
+        self::assertSame('blog', $snapshot->find('blog')->name);
+
+        $diagnostics->shouldHaveReceived('moduleSkipped')->once()->with(
+            Mockery::type('string'),
+            Mockery::type('string'),
+            Mockery::type(InvalidModuleStateException::class),
+        );
+        self::assertCount(1, $handler->reported);
+        self::assertInstanceOf(ModuleRegistryException::class, $handler->reported[0]);
+    }
+
+    private function builder(
+        ?ModuleDiagnosticsInterface $diagnostics = null,
+        ?SpyExceptionHandler $exceptionHandler = null,
+    ): ModuleRegistrySnapshotBuilder {
         $layout = new ModuleLayout();
         $validator = new ManifestValidator(new ManifestSettingsValidator());
         $stateRepo = new ModuleStateRepository(
@@ -141,6 +204,7 @@ final class ModuleRegistrySnapshotBuilderTest extends TestCase
                 filesystem: new LocalFilesystem(new Filesystem()),
             ),
             sorter: new TopologicalSorter(),
+            exceptionHandler: $exceptionHandler ?? new SpyExceptionHandler(),
             diagnostics: $diagnostics ?? new NullModuleDiagnostics(),
         );
     }

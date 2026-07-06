@@ -349,6 +349,7 @@ final class ModuleLoaderServiceProvider extends ServiceProvider
             layout: $this->app->make(ModuleLayout::class),
             stateRepository: $this->app->make(ModuleStateRepositoryInterface::class),
             basePath: $this->app->basePath(),
+            exceptionHandler: $this->app->make(ExceptionHandler::class),
             diagnostics: $this->app->make(ModuleDiagnosticsInterface::class),
         ));
 
@@ -361,6 +362,7 @@ final class ModuleLoaderServiceProvider extends ServiceProvider
             scanner: $this->app->make(ModuleDirectoryScanner::class),
             manifests: $this->app->make(ModuleManifestRepositoryInterface::class),
             sorter: $this->app->make(TopologicalSorter::class),
+            exceptionHandler: $this->app->make(ExceptionHandler::class),
             diagnostics: $this->app->make(ModuleDiagnosticsInterface::class),
         ));
 

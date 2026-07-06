@@ -109,6 +109,26 @@ $this->app->tag([TranslationLoader::class], ModuleLoaderServiceProvider::LOADER_
 
 `modules:optimize` пишет cache payload атомарно через temp file, flush и rename. `modules:optimize-clear` удаляет его и сбрасывает in-memory registry.
 
+### Изоляция ошибок registry (fail-open)
+
+Ошибка одного модуля не роняет всё приложение — blast radius ограничен самим
+модулем, валидация при этом остаётся строгой:
+
+- **Cache-путь** — модуль, чей manifest не прошёл ревалидацию из кеша, чей
+  `state.json` невалиден или чья директория исчезла с диска, **пропускается**;
+  остальные модули загружаются.
+- **Fresh-scan-путь** — то же самое на уровне `ModuleRegistrySnapshotBuilder`:
+  битый manifest/state пропускает только этот модуль. Сам
+  `ModuleManifestRepository` остаётся строгим — изоляция живёт на уровне билдера.
+- **Pipeline boot** — если разрешение registry падает целиком (повреждённый
+  cache payload, несортируемый граф зависимостей), `ModuleLoaderPipeline::boot()`
+  репортит ошибку и грузит ноль модулей вместо фатала на boot.
+
+Каждый пропуск идёт по двойному каналу: diagnostics-событие
+`discovery.module.skipped` (см. [Logging](logging.md)) **плюс**
+`ExceptionHandler::report()` с typed `ModuleRegistryException` — дополнительно к
+host error tracker'у, а не вместо него.
+
 ## Feature runtime
 
 `FeatureRepositoryInterface` биндится как scoped. Это сохраняет request-level cache совместимым с Octane-style runtimes и предотвращает stale feature values между requests.

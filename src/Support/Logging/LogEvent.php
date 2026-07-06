@@ -24,6 +24,7 @@ enum LogEvent: string
     case DiscoveryRootMissing = 'discovery.root.missing';
     case DiscoveryRootRejected = 'discovery.root.rejected';
     case DiscoveryModuleFound = 'discovery.module.found';
+    case DiscoveryModuleSkipped = 'discovery.module.skipped';
     case DiscoveryCompleted = 'discovery.completed';
     case CacheHit = 'cache.hit';
     case CacheMiss = 'cache.miss';

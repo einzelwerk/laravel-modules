@@ -34,6 +34,15 @@ interface ModuleDiagnosticsInterface
 
     public function discoveryModuleFound(string $module, string $path): void;
 
+    /**
+     * A module was dropped from the registry instead of failing the whole load
+     * (fail-open isolation): its state.json or cached manifest failed
+     * validation, or its directory vanished. Emitted from both the cache-load
+     * and the fresh-scan paths, always IN ADDITION TO reporting the underlying
+     * exception through the host ExceptionHandler — never instead of it.
+     */
+    public function moduleSkipped(string $module, string $reason, ?Throwable $exception = null): void;
+
     public function discoveryCompleted(int $total, int $enabled, int $disabled): void;
 
     public function cacheHit(int $count): void;

@@ -110,11 +110,19 @@ MODULES_LOG_CHANNEL=modules
 | `discovery.root.missing` | warning | `directory` |
 | `discovery.root.rejected` | error | `directory`, `reason` |
 | `discovery.module.found` | debug | `module`, `path` |
+| `discovery.module.skipped` | warning | `module`, `reason`, (`exception`, `message`) |
 | `discovery.completed` | debug | `total`, `enabled`, `disabled` |
 
 `directory` на `discovery.root.*` — относительная директория из
 `modules.paths.directories`; `path` на `discovery.module.found` — абсолютный путь
 найденного модуля.
+
+`discovery.module.skipped` — per-module изоляция ошибок (fail-open): модуль с
+невалидным `state.json`, manifest'ом, не прошедшим ревалидацию из кеша, или
+исчезнувшей директорией **пропускается**, а не роняет всё приложение. Событие
+эмитится и из cache-load-пути, и из fresh-scan; underlying exception при этом
+дополнительно репортится через host `ExceptionHandler` — событие никогда не
+заменяет report, только дублирует сигнал в диагностический канал.
 
 `discovery.root.rejected` логируется на **error** (а не warning): это aborting-
 условие, которое предшествует брошенному `InvalidConfigurationException`, поэтому

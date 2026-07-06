@@ -8,6 +8,7 @@ use Ewk\LaravelModules\Contracts\LoaderInterface;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleRegistryInterface;
 use Ewk\LaravelModules\Exceptions\ModuleLoaderException;
+use Ewk\LaravelModules\Exceptions\ModuleRegistryException;
 use Ewk\LaravelModules\Loaders\VO\PipelineRunSummary;
 use Ewk\LaravelModules\Manifest\VO\Module;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -30,7 +31,28 @@ final readonly class ModuleLoaderPipeline
         $startedAt = hrtime(true);
 
         $sorted = $this->sortedLoaders();
-        $modules = $this->registry->all();
+
+        try {
+            $modules = $this->registry->all();
+        } catch (Throwable $exception) {
+            // Fail-open: a broken registry (corrupt cache payload, unsortable
+            // dependency graph) must not take the whole application boot down.
+            // The wrapped exception still reaches the host error tracker; the
+            // pipeline records a failed run and boots zero modules.
+            $this->exceptionHandler->report(ModuleRegistryException::forPipelineBoot($exception));
+            $this->diagnostics->pipelineStarted(0, \count($sorted));
+            $this->diagnostics->pipelineFinished(new PipelineRunSummary(
+                modulesEnabled: 0,
+                loaders: \count($sorted),
+                applied: 0,
+                skipped: 0,
+                failed: 1,
+                durationMs: (hrtime(true) - $startedAt) / 1_000_000,
+            ));
+
+            return;
+        }
+
         $enabledCount = \count(array_filter($modules, static fn(Module $module): bool => $module->isEnabled()));
         $loaderCount = \count($sorted);
 

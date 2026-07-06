@@ -26,6 +26,8 @@ final readonly class NullModuleDiagnostics implements ModuleDiagnosticsInterface
 
     public function discoveryModuleFound(string $module, string $path): void {}
 
+    public function moduleSkipped(string $module, string $reason, ?Throwable $exception = null): void {}
+
     public function discoveryCompleted(int $total, int $enabled, int $disabled): void {}
 
     public function cacheHit(int $count): void {}

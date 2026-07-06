@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Unit\Application\Support;
 
 use Ewk\LaravelModules\Application\Support\LifecycleRegistryInvalidator;
+use Ewk\LaravelModules\Tests\Support\SpyExceptionHandler;
 use Ewk\LaravelModules\Manifest\ManifestDocumentReader;
 use Ewk\LaravelModules\Manifest\ManifestSettingsValidator;
 use Ewk\LaravelModules\Manifest\ManifestValidator;
@@ -127,6 +128,7 @@ final class LifecycleRegistryInvalidatorTest extends TestCase
             layout: $layout,
             stateRepository: $stateRepo,
             basePath: $this->tempDir,
+            exceptionHandler: new SpyExceptionHandler(),
         );
 
         $manifests = new ModuleManifestRepository(
@@ -150,6 +152,7 @@ final class LifecycleRegistryInvalidatorTest extends TestCase
                 ),
                 manifests: $manifests,
                 sorter: new TopologicalSorter(),
+                exceptionHandler: new SpyExceptionHandler(),
             ),
             cache: $cache,
         );
