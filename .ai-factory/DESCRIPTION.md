@@ -57,10 +57,10 @@
 - **Manifest storage:** immutable `module.json` (meta + schema) + mutable `state.json` (state + values) в `storage/app/private/modules/`, без БД
 - **Dependency management между модулями:** Composer SemVer constraints в `meta.dependencies`
 - **Кодовый стиль:** PER Coding Style 3.0 как целевой стандарт; PHP-CS-Fixer хранит применяемый formatter profile
-- **Статический анализ:** PHPStan 2 level 8 + Larastan 3, `treatPhpDocTypesAsCertain: false`
+- **Статический анализ:** PHPStan 2 `level: max` + Larastan 3, `treatPhpDocTypesAsCertain: true`, strict/deprecation/bleeding-edge rules и 100% type coverage
 - **Рефакторинг:** Rector 2 + Laravel rules
 - **Тесты:**
-  - Pest 3 + `pestphp/pest-plugin-arch` для `tests/Architecture/`
+  - Pest 3/4 + `pestphp/pest-plugin-arch` 3/4 для `tests/Architecture/`
   - PHPUnit 11/12 + Orchestra Testbench 10/11 для `tests/Unit/` и `tests/Feature/`
   - Mockery для test doubles
 
@@ -254,7 +254,9 @@ storage/app/private/modules/blog/
 ## Нефункциональные требования
 
 - **Octane safety:** runtime-сервисы с per-request cache должны быть scoped; singleton-сервисы не должны накапливать mutable runtime state между request.
-- **Атомарность:** запись `module.json` и `state.json` идёт через `AtomicJsonWriter` (делегирует в `AtomicFileWriter`) с lock, temp file, `rename`; production cache пишется через lock/temp/flush/atomic rename.
+- **Атомарность и concurrency:** `FileLock` хранит persistent hashed locks под private state root; порядок `registry -> module operation -> state document -> atomic write` сериализует lifecycle/optimize/feature/state операции. Запись `module.json`, `state.json` и production cache использует общий `AtomicFileWriter` с temp/flush/rename.
+- **Lifecycle cache boundary:** cache invalidation выполняется после guards, но до первой мутации; failure оставляет module/state bytes неизменными.
+- **Archive safety:** `ZipExtractor` до extraction проверяет traversal/symlink, ZIP metadata, entry count, individual/total uncompressed bytes и compression ratio через `ArchiveExtractionLimits`.
 - **Детерминированность:** manifest schema, dependencies, feature definitions и cache payload сортируются там, где это важно для стабильного результата.
 - **Безопасность manifest:** неизвестные ключи запрещены; `autoload` запрещён как legacy-механика; `state` и `settings.values` запрещены в `module.json`.
 - **Расширяемость:** новые loaders добавляются через `LoaderInterface` и service container tag `ModuleLoaderServiceProvider::LOADER_TAG`.

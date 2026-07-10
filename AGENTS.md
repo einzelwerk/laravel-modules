@@ -14,7 +14,7 @@ Lifecycle-события, marketplace-доставка (подпись/удал�
 - **Фреймворк:** Laravel 12 / 13
 - **Admin-UI (опционально):** MoonShine 4 — лёгкий мост (явная регистрация модульных ресурсов/страниц) через `moonshine/core`+`moonshine/contracts`; полноценный admin-UI через `moonshine/moonshine`
 - **Optional integrations:** Inertia 2 для `Routes/inertia.php`
-- **Тесты:** Pest 3 + `pestphp/pest-plugin-arch` для архитектурных тестов; PHPUnit 11/12 + Orchestra Testbench 10/11 + Mockery для unit/feature
+- **Тесты:** Pest 3/4 + `pestphp/pest-plugin-arch` 3/4 для архитектурных тестов; PHPUnit 11/12 + Orchestra Testbench 10/11 + Mockery для unit/feature
 - **Качество:** PHPStan 2 + Larastan 3, Rector 2, PHP-CS-Fixer; целевой стиль — PER Coding Style 3.0 с проектными правилами
 - **Без БД:** manifest (`module.json`) иммутабелен — хранит только `meta` (включая опциональный `group`) и `settings.schema`; mutable state (`enabled`, timestamps, `settings.values`, source provenance) хранится в `state.json` (`storage/app/private/modules/{name}/`)
 
@@ -93,13 +93,14 @@ Lifecycle-события, marketplace-доставка (подпись/удал�
 - `ModuleDirectoryScanner` ищет подпапки с `module.json` в `modules.paths.directories`.
 - `ModuleManifestRepository` валидирует manifest и гидратирует VO из `src/Manifest/VO`; содержит только `load()` и `writeManifest()`.
 - `ModuleStateRepository` читает/пишет mutable state из `state.json` (`storage/app/private/modules/{name}/`).
+- `FileLock` хранит persistent hashed locks в private state root; `ModuleMutationLock` фиксирует порядок `registry -> module operation -> state document -> atomic write` для lifecycle/optimize/feature/state операций.
 - `TopologicalSorter` сортирует модули по `meta.dependencies` и проверяет Composer SemVer constraints.
 - `ModuleRegistry` читает `bootstrap/cache/modules.php`, если cache существует, иначе сканирует файловую систему.
 - `ModuleLoaderPipeline` запускает 15 default loaders: `ConfigLoader`, `ServiceProviderLoader`, `MigrationLoader`, `FactoryLoader`, `LangLoader`, `ViewLoader`, `BladeComponentLoader`, `EventLoader`, `ObserverLoader`, `PolicyLoader`, `CommandLoader`, `MiddlewareLoader`, `RouteLoader`, `ConsoleRouteLoader`, `BroadcastLoader`. Pipeline изолирует ошибки: исключение в одном loader не останавливает загрузку остальных. Каждый `load()` возвращает `LoadReport` (`applied`/`skipped`), а pipeline скармливает его диагностике. Справочник по каждому лоадеру и написанию своего — `docs/loaders.md`.
 - Opt-in диагностика (`modules.logging`, off by default): `ModuleDiagnosticsInterface` биндится как `ModuleLogger` поверх host-канала PSR-3 либо `NullModuleDiagnostics`. Discovery/cache/pipeline/lifecycle инъецируют контракт (дефолт — null-object) и пишут только whitelisted-скаляры. См. `docs/logging.md`.
 - `MoonShineModuleAutoloader` подключается только при наличии MoonShine `CoreContract`.
 - `FeatureRepositoryInterface` биндится как scoped и читает актуальные `settings.values` из `state.json` через `ModuleStateRepository`, а не из production cache.
-- Lifecycle-команды являются тонкими adapters над `Application/UseCases`; install/update валидируют source до копирования, reject'ят source `state.json`, используют backup/rollback boundaries и инвалидируют optimized registry cache после успешной мутации.
+- Lifecycle-команды являются тонкими adapters над `Application/UseCases`; install/update валидируют source и archive resource limits до копирования, reject'ят source `state.json`, используют backup/rollback boundaries и делают invalidation optimized registry cache precondition'ом первой мутации.
 
 ## Документация
 

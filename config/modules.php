@@ -10,6 +10,12 @@ return [
         'backup' => storage_path('app/module-backups'),
         'state' => storage_path('app/private/modules'),
     ],
+    'archive' => [
+        'max_entries' => 10_000,
+        'max_entry_uncompressed_bytes' => 67_108_864,
+        'max_total_uncompressed_bytes' => 268_435_456,
+        'max_compression_ratio' => 100,
+    ],
     // Map module group codes (meta.group) to human-readable labels.
     // Format: 'code' => 'Human Label'. Labels are rendered in `modules:list`
     // as "Human Label (code)" and are reserved for future module UI.

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Unit\Application\UseCases;
 
 use Ewk\LaravelModules\Application\Enums\LifecycleOperation;
+use Ewk\LaravelModules\Application\Support\LifecycleRegistryInvalidator;
 use Ewk\LaravelModules\Application\UseCases\UpdateModuleUseCase;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleManifestRepositoryInterface;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 use stdClass;
+use RuntimeException;
 
 #[CoversClass(UpdateModuleUseCase::class)]
 #[Group('lifecycle')]
@@ -397,9 +399,43 @@ final class UpdateModuleUseCaseTest extends TestCase
         $diagnostics->shouldNotHaveReceived('lifecycleRolledBack');
     }
 
+    #[Test]
+    public function cacheInvalidationFailurePreservesModuleAndStateBytes(): void
+    {
+        $this->createInstalledModule('blog', '1.0.0');
+        $source = $this->createSourceZip('blog', '2.0.0');
+        $manifestPath = $this->tempDir . '/app/Modules/Blog/module.json';
+        $statePath = $this->stateRoot . '/blog/state.json';
+        $manifestBefore = file_get_contents($manifestPath);
+        $stateBefore = file_get_contents($statePath);
+
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $useCase = $this->makeUseCase(
+            diagnostics: $diagnostics,
+            invalidator: $this->failingInvalidatorForUpdate(),
+        );
+
+        try {
+            $useCase->execute('blog', $source);
+            self::fail('Expected cache invalidation failure');
+        } catch (RuntimeException $exception) {
+            self::assertSame('cache forget failed', $exception->getMessage());
+        }
+
+        self::assertSame($manifestBefore, file_get_contents($manifestPath));
+        self::assertSame($stateBefore, file_get_contents($statePath));
+        self::assertSame([], glob($this->tempDir . '/backups/blog-*') ?: []);
+        $diagnostics->shouldHaveReceived('lifecycleStarted')->once();
+        $diagnostics->shouldHaveReceived('lifecycleFailed')->once();
+        $diagnostics->shouldNotHaveReceived('lifecycleSucceeded');
+        $diagnostics->shouldNotHaveReceived('lifecycleBackupCreated');
+    }
+
     private function makeUseCase(
         ?ModuleManifestRepositoryInterface $manifestRepository = null,
         ?ModuleDiagnosticsInterface $diagnostics = null,
+        ?LifecycleRegistryInvalidator $invalidator = null,
     ): UpdateModuleUseCase {
         $config = $this->lifecycleConfig(backupPath: $this->tempDir . '/backups');
         $stateRepo = $this->lifecycleStateRepository($config);
@@ -414,9 +450,18 @@ final class UpdateModuleUseCaseTest extends TestCase
             $this->lifecycleSourcePreparer(),
             $this->lifecycleDependencyGuard($registry),
             $this->lifecycleDirectoryOps($this->lifecycleDirectoryPaths($config)),
-            $this->lifecycleInvalidator($cache, $registry),
+            $invalidator ?? $this->lifecycleInvalidator($cache, $registry),
             $diagnostics ?? new NullModuleDiagnostics(),
         );
+    }
+
+    private function failingInvalidatorForUpdate(): LifecycleRegistryInvalidator
+    {
+        $config = $this->lifecycleConfig(backupPath: $this->tempDir . '/backups');
+        $stateRepo = $this->lifecycleStateRepository($config);
+        $registry = $this->lifecycleRegistry($this->lifecycleManifestRepository($stateRepo), $stateRepo, $config);
+
+        return $this->lifecycleFailingInvalidator($registry);
     }
 
     private function makeRealManifestRepo(): \Ewk\LaravelModules\Manifest\ModuleManifestRepository

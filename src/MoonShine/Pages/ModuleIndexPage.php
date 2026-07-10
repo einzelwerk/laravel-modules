@@ -222,7 +222,9 @@ final class ModuleIndexPage extends IndexPage
             ActionButton::make(
                 $this->adminLabel('actions.settings'),
                 fn(mixed $item, ?DataWrapperContract $casted): string => $this->formUrl($casted),
-            )->icon('cog'),
+            )
+                ->icon('cog')
+                ->canSee(static fn(mixed $item): bool => $item instanceof ModuleAdminDto && $item->featureValues !== []),
             $this->removeButton(),
         ];
     }

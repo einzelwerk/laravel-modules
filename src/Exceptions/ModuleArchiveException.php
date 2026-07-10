@@ -29,4 +29,25 @@ final class ModuleArchiveException extends RuntimeException implements ModuleExc
     {
         return new self("Archive [{$archivePath}] contains unsafe entry [{$entryName}]: symlink entries are not allowed.");
     }
+
+    public static function invalidEntryMetadata(string $archivePath, int $index, ?Throwable $previous = null): self
+    {
+        return new self("Archive [{$archivePath}] has invalid metadata for entry index [{$index}].", previous: $previous);
+    }
+
+    public static function limitExceeded(
+        string $archivePath,
+        string $metric,
+        int $actual,
+        int $allowed,
+        ?string $entryName = null,
+        ?Throwable $previous = null,
+    ): self {
+        $entry = $entryName === null ? '' : " for entry [{$entryName}]";
+
+        return new self(
+            "Archive [{$archivePath}] exceeds {$metric}{$entry}: actual [{$actual}], allowed [{$allowed}].",
+            previous: $previous,
+        );
+    }
 }

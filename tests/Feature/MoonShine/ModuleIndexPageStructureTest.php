@@ -6,6 +6,8 @@ namespace Ewk\LaravelModules\Tests\Feature\MoonShine;
 
 use Ewk\LaravelModules\Contracts\ModuleRegistryInterface;
 use Ewk\LaravelModules\Manifest\Enums\ModuleKind;
+use Ewk\LaravelModules\Manifest\VO\FeatureSchema;
+use Ewk\LaravelModules\MoonShine\Data\ModuleAdminDto;
 use Ewk\LaravelModules\MoonShine\Pages\ModuleIndexPage;
 use Ewk\LaravelModules\MoonShine\Resources\ModulesResource;
 use Ewk\LaravelModules\Providers\ModuleLoaderServiceProvider;
@@ -54,6 +56,22 @@ final class ModuleIndexPageStructureTest extends TestCase
     }
 
     #[Test]
+    public function buildsAllKindTabsWhenEveryKindIsPresent(): void
+    {
+        $registry = new FakeModuleRegistry();
+        $registry->add(ModuleFactory::make(name: 'core', kind: ModuleKind::Subsystem));
+        $registry->add(ModuleFactory::make(name: 'blog', kind: ModuleKind::Module));
+        $registry->add(ModuleFactory::make(name: 'payments', kind: ModuleKind::Integration));
+
+        $labels = array_map(
+            static fn(Tab $tab): string => $tab->getLabel(),
+            $this->renderTabs($registry),
+        );
+
+        self::assertSame(['Subsystems', 'Integrations', 'Modules'], $labels);
+    }
+
+    #[Test]
     public function splitsEachTabIntoOneTablePerGroup(): void
     {
         $tabs = $this->renderTabs($this->mixedRegistry());
@@ -97,7 +115,7 @@ final class ModuleIndexPageStructureTest extends TestCase
         $tabs = $this->renderTabs($registry);
         $table = $this->tablesOf($tabs[0])[0];
 
-        /** @var array<int, \Ewk\LaravelModules\MoonShine\Data\ModuleAdminDto> $items */
+        /** @var array<int, ModuleAdminDto> $items */
         $items = iterator_to_array($table->getItems());
         $names = array_map(static fn(object $dto): string => $dto->displayName, $items);
 
@@ -145,6 +163,30 @@ final class ModuleIndexPageStructureTest extends TestCase
         self::assertNull($freeRemove->getAttributes()->get('title'));
     }
 
+    #[Test]
+    public function showsTheSettingsButtonOnlyForModulesWithSettings(): void
+    {
+        $registry = new FakeModuleRegistry();
+        $registry->add(ModuleFactory::make(name: 'plain'));
+        $registry->add(ModuleFactory::make(
+            name: 'configured',
+            features: FeatureSchema::fromArray([
+                'enabled' => ['type' => 'bool'],
+            ], '/tmp/module.json'),
+        ));
+
+        $table = $this->tablesOf($this->renderTabs($registry)[0])[0];
+        $items = [];
+
+        foreach ($table->getItems() as $item) {
+            self::assertInstanceOf(ModuleAdminDto::class, $item);
+            $items[$item->name] = $item;
+        }
+
+        self::assertSame(['Details', 'Remove'], $this->buttonLabels($table, $items['plain']));
+        self::assertSame(['Details', 'Settings', 'Remove'], $this->buttonLabels($table, $items['configured']));
+    }
+
     private function switcher(ModuleIndexPage $page): Switcher
     {
         $method = new ReflectionMethod($page, 'enabledSwitcher');
@@ -161,6 +203,17 @@ final class ModuleIndexPageStructureTest extends TestCase
 
         /** @var ActionButton */
         return $method->invoke($page);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function buttonLabels(TableBuilder $table, ModuleAdminDto $item): array
+    {
+        return array_values(array_map(
+            static fn(ActionButton $button): string => $button->getLabel(),
+            $table->getButtons($table->castData($item))->toArray(),
+        ));
     }
 
     private function mixedRegistry(): FakeModuleRegistry

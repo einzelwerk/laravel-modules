@@ -9,7 +9,23 @@ use Throwable;
 
 final readonly class AtomicFileWriter
 {
+    public function __construct(private FileLock $locks = new FileLock()) {}
+
     public function write(string $path, string $contents): void
+    {
+        try {
+            $this->locks->synchronized(
+                'atomic-write:' . PathNormalizer::normalize($path),
+                fn(): null => $this->writeUnlocked($path, $contents),
+            );
+        } catch (AtomicWriteException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            throw AtomicWriteException::forPath($path, $exception->getMessage(), $exception);
+        }
+    }
+
+    private function writeUnlocked(string $path, string $contents): null
     {
         $directory = \dirname($path);
 
@@ -17,14 +33,9 @@ final readonly class AtomicFileWriter
             throw AtomicWriteException::forPath($path, "directory [{$directory}] could not be created.");
         }
 
-        $lock = $this->openLock($path);
         $temporaryPath = null;
 
         try {
-            if (! flock($lock, LOCK_EX)) {
-                throw AtomicWriteException::forPath($path, 'exclusive file lock could not be acquired.');
-            }
-
             $temporaryPath = $this->temporaryPath($directory, $path);
             $this->writeTemporaryFile($temporaryPath, $contents, $path);
 
@@ -40,33 +51,17 @@ final readonly class AtomicFileWriter
             }
 
             $temporaryPath = null;
+
+            return null;
         } catch (AtomicWriteException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
             throw AtomicWriteException::forPath($path, $exception->getMessage(), $exception);
         } finally {
-            flock($lock, LOCK_UN);
-            fclose($lock);
-            @unlink($path . '.lock');
-
             if ($temporaryPath !== null && is_file($temporaryPath)) {
                 @unlink($temporaryPath);
             }
         }
-    }
-
-    /**
-     * @return resource
-     */
-    private function openLock(string $path)
-    {
-        $lock = fopen($path . '.lock', 'c');
-
-        if ($lock === false) {
-            throw AtomicWriteException::forPath($path, 'lock file could not be opened.');
-        }
-
-        return $lock;
     }
 
     private function temporaryPath(string $directory, string $path): string

@@ -25,6 +25,12 @@ return [
         'backup' => storage_path('app/module-backups'),
         'state' => storage_path('app/private/modules'),
     ],
+    'archive' => [
+        'max_entries' => 10_000,
+        'max_entry_uncompressed_bytes' => 67_108_864,
+        'max_total_uncompressed_bytes' => 268_435_456,
+        'max_compression_ratio' => 100,
+    ],
     'groups' => [
         // 'content' => 'Content Management',
         // 'e-commerce' => 'E-Commerce',
@@ -103,6 +109,23 @@ storage/app/private/modules/
 ```
 
 `state.json` хранит `enabled`, `installed_at`, `updated_at`, опциональную секцию `source` (provenance: `kind`, `installed_version` и `checksum` для `zip`-origin) и `settings.values`. Полная структура `source` и пример `state.json` — в [docs/manifest.md](manifest.md). `ModuleStatePaths` резолвит абсолютный путь к каждому `{name}/state.json` из `paths.state` (через `PathNormalizer`); containment-проверки state root относительно module directories в runtime нет.
+
+Внутри state root также создаётся служебная директория `.locks/` с постоянными SHA-256 lock-файлами. Она сериализует atomic/state/lifecycle операции между PHP-процессами и не должна удаляться, пока работают web/queue/Octane workers или lifecycle-команды.
+
+## Archive limits
+
+`modules.archive` ограничивает ресурсы до начала распаковки `.zip`:
+
+```php
+'archive' => [
+    'max_entries' => 10_000,
+    'max_entry_uncompressed_bytes' => 67_108_864, // 64 MiB
+    'max_total_uncompressed_bytes' => 268_435_456, // 256 MiB
+    'max_compression_ratio' => 100,
+],
+```
+
+Все значения обязательны как положительные integers; ноль не отключает лимит. `ZipExtractor` проверяет metadata каждого entry, одиночный и суммарный размер, compression ratio, traversal и symlink до создания target directory. Поднимать limits следует только для доверенных больших модулей с учётом доступного disk space.
 
 ## Module groups
 

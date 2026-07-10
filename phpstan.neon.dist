@@ -41,10 +41,5 @@ parameters:
         -
             identifier: method.childParameterType
             path: src/Console/Concerns/ModuleAwareGenerator.php
-        # openLock() returns a stream resource; PHP has no native "resource" type,
-        # so 100% return-type coverage is physically unreachable for this file.
-        -
-            identifier: typeCoverage.returnTypeCoverage
-            path: src/Support/AtomicFileWriter.php
     excludePaths:
         - vendor/*

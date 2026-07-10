@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace Ewk\LaravelModules\Providers;
 
-use MoonShine\Crud\Resources\CrudResource;
-use MoonShine\UI\Fields\Switcher;
-use MoonShine\MenuManager\Attributes\CanSee;
 use Override;
 use Ewk\LaravelModules\Application\Support\LifecycleRegistryInvalidator;
 use Ewk\LaravelModules\Application\Support\ModuleDependencyGuard;
 use Ewk\LaravelModules\Application\Support\ModuleDirectoryOperations;
 use Ewk\LaravelModules\Application\Support\ModuleDirectoryPaths;
+use Ewk\LaravelModules\Application\Support\ModuleMutationLock;
 use Ewk\LaravelModules\Application\Support\ModuleSkeletonBuilder;
 use Ewk\LaravelModules\Application\Support\ModuleSourcePreparer;
 use Ewk\LaravelModules\Application\UseCases\InstallAgentSkillsUseCase;
@@ -73,15 +71,19 @@ use Ewk\LaravelModules\Registry\ModuleDirectoryScanner;
 use Ewk\LaravelModules\Registry\ModuleRegistryCache;
 use Ewk\LaravelModules\Registry\ModuleRegistrySnapshotBuilder;
 use Ewk\LaravelModules\Support\ApplicationNamespaceResolver;
+use Ewk\LaravelModules\Support\ArchiveExtractionLimits;
 use Ewk\LaravelModules\Support\AtomicFileWriter;
+use Ewk\LaravelModules\Support\FileLock;
 use Ewk\LaravelModules\Support\AtomicJsonWriter;
 use Ewk\LaravelModules\Support\ContainerLifecycleHooks;
 use Ewk\LaravelModules\Support\LocalFilesystem;
 use Ewk\LaravelModules\Support\Logging\ModuleLogger;
 use Ewk\LaravelModules\Support\Logging\NullModuleDiagnostics;
 use Ewk\LaravelModules\Support\ModuleLayout;
+use Ewk\LaravelModules\Support\ModuleConfigKeys;
 use Ewk\LaravelModules\Support\ModulePathsConfig;
 use Ewk\LaravelModules\Support\ModuleStatePaths;
+use Ewk\LaravelModules\Support\StringKeyedObject;
 use Ewk\LaravelModules\Support\TopologicalSorter;
 use Ewk\LaravelModules\Support\ZipExtractor;
 use Illuminate\Contracts\Config\Repository;
@@ -142,9 +144,10 @@ final class ModuleLoaderServiceProvider extends ServiceProvider
      * @var array<int, class-string>
      */
     private const array MOONSHINE_ADMIN_STACK = [
-        CrudResource::class,
-        Switcher::class,
-        CanSee::class,
+        'MoonShine\\Crud\\Resources\\CrudResource',
+        'MoonShine\\UI\\Fields\\Switcher',
+        'MoonShine\\MenuManager\\Attributes\\CanSee',
+        'MoonShine\\Laravel\\MoonShineRequest',
     ];
 
     #[Override]
@@ -320,11 +323,18 @@ final class ModuleLoaderServiceProvider extends ServiceProvider
             configuredStateRoot: $this->app->make(ModulePathsConfig::class)->stateRoot(),
             basePath: $this->app->basePath(),
         ));
+        $this->app->singleton(FileLock::class, fn(): FileLock => new FileLock(
+            $this->app->make(ModuleStatePaths::class)->lockRoot(),
+        ));
+        $this->app->singleton(AtomicFileWriter::class, fn(): AtomicFileWriter => new AtomicFileWriter(
+            $this->app->make(FileLock::class),
+        ));
 
         $this->app->singleton(ModuleStateRepository::class, fn(): ModuleStateRepository => new ModuleStateRepository(
             paths: $this->app->make(ModuleStatePaths::class),
             writer: $this->app->make(AtomicJsonWriter::class),
             filesystem: $this->app->make(LocalFilesystem::class),
+            locks: $this->app->make(FileLock::class),
         ));
         $this->app->singleton(
             ModuleStateRepositoryInterface::class,
@@ -351,6 +361,7 @@ final class ModuleLoaderServiceProvider extends ServiceProvider
             stateRepository: $this->app->make(ModuleStateRepositoryInterface::class),
             basePath: $this->app->basePath(),
             exceptionHandler: $this->app->make(ExceptionHandler::class),
+            fileWriter: $this->app->make(AtomicFileWriter::class),
             diagnostics: $this->app->make(ModuleDiagnosticsInterface::class),
         ));
 
@@ -385,7 +396,25 @@ final class ModuleLoaderServiceProvider extends ServiceProvider
 
     private function registerLifecycleBindings(): void
     {
-        $this->app->singleton(ZipExtractor::class);
+        $this->app->singleton(ArchiveExtractionLimits::class, function (): ArchiveExtractionLimits {
+            $archive = $this->app->make(Repository::class)->get(ModuleConfigKeys::ARCHIVE, []);
+
+            if (! \is_array($archive)) {
+                throw InvalidConfigurationException::forKey(ModuleConfigKeys::ARCHIVE, 'must be an array.');
+            }
+
+            return ArchiveExtractionLimits::fromArray(StringKeyedObject::toStringKeyedObject(
+                $archive,
+                static fn(): InvalidConfigurationException => InvalidConfigurationException::forKey(
+                    ModuleConfigKeys::ARCHIVE,
+                    'must use string keys.',
+                ),
+            ));
+        });
+        $this->app->singleton(ZipExtractor::class, fn(): ZipExtractor => new ZipExtractor(
+            $this->app->make(LocalFilesystem::class),
+            $this->app->make(ArchiveExtractionLimits::class),
+        ));
         $this->app->singleton(ModuleSourcePreparer::class);
 
         $this->app->singleton(ModuleDirectoryPaths::class, fn(): ModuleDirectoryPaths => new ModuleDirectoryPaths(
@@ -396,9 +425,11 @@ final class ModuleLoaderServiceProvider extends ServiceProvider
         ));
 
         $this->app->singleton(LifecycleRegistryInvalidator::class);
+        $this->app->singleton(ModuleMutationLock::class, fn(): ModuleMutationLock => new ModuleMutationLock(
+            $this->app->make(FileLock::class),
+        ));
         $this->app->singleton(ModuleDependencyGuard::class);
         $this->app->singleton(ModuleDirectoryOperations::class);
-        $this->app->singleton(AtomicFileWriter::class);
         $this->app->singleton(ModuleSkeletonBuilder::class, fn(): ModuleSkeletonBuilder => new ModuleSkeletonBuilder(
             $this->app->make(LocalFilesystem::class),
             $this->app->make(AtomicFileWriter::class),

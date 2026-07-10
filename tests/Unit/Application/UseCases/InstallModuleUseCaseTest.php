@@ -6,6 +6,7 @@ namespace Ewk\LaravelModules\Tests\Unit\Application\UseCases;
 
 use Ewk\LaravelModules\Application\Enums\LifecycleOperation;
 use Ewk\LaravelModules\Application\Support\PartialModuleRollback;
+use Ewk\LaravelModules\Application\Support\LifecycleRegistryInvalidator;
 use Ewk\LaravelModules\Application\UseCases\InstallModuleUseCase;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleManifestRepositoryInterface;
@@ -24,6 +25,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
+use RuntimeException;
 
 #[CoversClass(InstallModuleUseCase::class)]
 #[Group('lifecycle')]
@@ -249,9 +251,38 @@ final class InstallModuleUseCaseTest extends TestCase
         $diagnostics->shouldNotHaveReceived('lifecycleFailed');
     }
 
+    #[Test]
+    public function cacheInvalidationFailureLeavesTargetAndStateUntouched(): void
+    {
+        $zipPath = $this->createSourceZip('blog');
+        $before = glob(sys_get_temp_dir() . '/module_zip_*') ?: [];
+
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $useCase = $this->makeUseCase(
+            diagnostics: $diagnostics,
+            invalidator: $this->failingInvalidatorForInstall(),
+        );
+
+        try {
+            $useCase->execute($zipPath);
+            self::fail('Expected cache invalidation failure');
+        } catch (RuntimeException $exception) {
+            self::assertSame('cache forget failed', $exception->getMessage());
+        }
+
+        self::assertDirectoryDoesNotExist($this->tempDir . '/app/Modules/Blog');
+        self::assertDirectoryDoesNotExist($this->stateRoot . '/blog');
+        self::assertSame($before, glob(sys_get_temp_dir() . '/module_zip_*') ?: []);
+        $diagnostics->shouldHaveReceived('lifecycleStarted')->once();
+        $diagnostics->shouldHaveReceived('lifecycleFailed')->once();
+        $diagnostics->shouldNotHaveReceived('lifecycleSucceeded');
+    }
+
     private function makeUseCase(
         ?ModuleManifestRepositoryInterface $manifestRepository = null,
         ?ModuleDiagnosticsInterface $diagnostics = null,
+        ?LifecycleRegistryInvalidator $invalidator = null,
     ): InstallModuleUseCase {
         $config = $this->lifecycleConfig(backupPath: $this->tempDir . '/backups');
         $stateRepo = $this->lifecycleStateRepository($config);
@@ -270,11 +301,20 @@ final class InstallModuleUseCaseTest extends TestCase
             $paths,
             $this->lifecycleDependencyGuard($registry),
             $directoryOps,
-            $this->lifecycleInvalidator($cache, $registry),
+            $invalidator ?? $this->lifecycleInvalidator($cache, $registry),
             $this->lifecycleNamespaceResolver(),
             new PartialModuleRollback($directoryOps, $stateRepo),
             $diagnostics ?? new NullModuleDiagnostics(),
         );
+    }
+
+    private function failingInvalidatorForInstall(): LifecycleRegistryInvalidator
+    {
+        $config = $this->lifecycleConfig(backupPath: $this->tempDir . '/backups');
+        $stateRepo = $this->lifecycleStateRepository($config);
+        $registry = $this->lifecycleRegistry($this->lifecycleManifestRepository($stateRepo), $stateRepo, $config);
+
+        return $this->lifecycleFailingInvalidator($registry);
     }
 
     private function createSourceZip(string $name): string

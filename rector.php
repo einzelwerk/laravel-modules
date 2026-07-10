@@ -27,6 +27,7 @@ return RectorConfig::configure()
         // optional UI integrations" architecture test.
         StringClassNameToClassConstantRector::class => [
             __DIR__ . '/src/Loaders/RouteLoader.php',
+            __DIR__ . '/src/Providers/ModuleLoaderServiceProvider.php',
         ],
     ])
     ->withPhpSets(php83: true)

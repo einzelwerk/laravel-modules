@@ -166,18 +166,24 @@ UseCase-классы в `Application/UseCases/` реализуют бизнес-
 | `ModuleDirectoryPaths` | Resolution путей: target root, configured roots, backup directory |
 | `ModuleSkeletonBuilder` | Создаёт scaffold-директории и ServiceProvider stub |
 | `PartialModuleRollback` | Удаляет частично созданный target после failed persistence |
-| `LifecycleRegistryInvalidator` | Сбрасывает production cache и in-memory registry после мутаций |
-| `ZipExtractor` | Извлечение zip с защитой от zip-slip |
+| `LifecycleRegistryInvalidator` | Делает сброс production cache precondition'ом lifecycle-мутации и сбрасывает in-memory registry |
+| `ModuleMutationLock` | Сериализует lifecycle/optimize и feature writes с fail-fast contention error |
+| `FileLock` | Центральные persistent advisory locks под private state root |
+| `ZipExtractor` | Извлечение zip с защитой от traversal, symlink и resource exhaustion |
 
 ### Cache invalidation
 
-После каждой успешной мутации (enable, disable, install, update, remove, scaffold) `LifecycleRegistryInvalidator` сбрасывает `bootstrap/cache/modules.php` через `ModuleRegistryCache::forget()` и in-memory state через `ModuleRegistry::reset()`. Это гарантирует, что следующий `ModuleRegistry::all()` вернёт актуальное состояние.
+После validation/dependency guards, но до первой файловой/state мутации, `LifecycleRegistryInvalidator` удаляет `bootstrap/cache/modules.php` через `ModuleRegistryCache::forget()` и сбрасывает in-memory registry через `ModuleRegistry::reset()`. Ошибка удаления cache завершает операцию до commit boundary, поэтому module bytes и `state.json` остаются неизменными. Если последующая мутация откатится, отсутствие cache безопасно: следующий registry access выполнит fresh scan.
+
+Lifecycle операции захватывают locks в фиксированном порядке `registry -> module operation -> state document -> atomic write`. `modules:optimize`/`modules:optimize-clear` используют тот же registry lock, поэтому cache нельзя пересобрать внутри mutation window. Feature writes используют module-operation lock; lifecycle/feature/optimize contention завершается типизированным `ModuleMutationLockedException`, а короткие state/atomic critical sections ожидают освобождения lock.
 
 ### Source staging
 
 Install и update валидируют source ДО копирования файлов. `ModuleSourcePreparer` читает `module.json` из source через `ManifestDocumentReader`, прогоняет через `ManifestValidatorInterface` и возвращает `PreparedSource`. `ModuleManifestRepository::load()` не используется для source paths вне `app_path()`.
 
 `.zip` source не должен содержать `state.json`. Такой source отклоняется, потому что state принадлежит приватному storage host-приложения и переносится отдельными lifecycle boundaries.
+
+До создания staging target `ZipExtractor` проверяет число entries, валидность ZIP metadata, individual/total uncompressed size и compression ratio. Defaults и настройка `modules.archive.*` описаны в [configuration](configuration.md#archive-limits).
 
 ### Provenance
 

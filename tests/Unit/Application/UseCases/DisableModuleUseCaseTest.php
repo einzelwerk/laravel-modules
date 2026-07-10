@@ -21,6 +21,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
+use RuntimeException;
 
 #[CoversClass(DisableModuleUseCase::class)]
 #[Group('lifecycle')]
@@ -158,11 +159,37 @@ final class DisableModuleUseCaseTest extends TestCase
         $diagnostics->shouldNotHaveReceived('lifecycleFailed');
     }
 
+    #[Test]
+    public function cacheInvalidationFailurePreservesEnabledStateBytes(): void
+    {
+        $this->createModule('blog', enabled: true);
+        $statePath = $this->stateRoot . '/blog/state.json';
+        $stateBefore = file_get_contents($statePath);
+
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        [$useCase] = $this->makeUseCaseWithRegistry($diagnostics, failInvalidation: true);
+
+        try {
+            $useCase->execute('blog');
+            self::fail('Expected cache invalidation failure');
+        } catch (RuntimeException $exception) {
+            self::assertSame('cache forget failed', $exception->getMessage());
+        }
+
+        self::assertSame($stateBefore, file_get_contents($statePath));
+        $diagnostics->shouldHaveReceived('lifecycleStarted')->once();
+        $diagnostics->shouldHaveReceived('lifecycleFailed')->once();
+        $diagnostics->shouldNotHaveReceived('lifecycleSucceeded');
+    }
+
     /**
      * @return array{0: DisableModuleUseCase, 1: ModuleRegistry}
      */
-    private function makeUseCaseWithRegistry(?ModuleDiagnosticsInterface $diagnostics = null): array
-    {
+    private function makeUseCaseWithRegistry(
+        ?ModuleDiagnosticsInterface $diagnostics = null,
+        bool $failInvalidation = false,
+    ): array {
         $config = $this->lifecycleConfig();
         $stateRepo = $this->lifecycleStateRepository($config);
         $manifests = $this->lifecycleManifestRepository($stateRepo);
@@ -173,7 +200,9 @@ final class DisableModuleUseCaseTest extends TestCase
             $registry,
             $stateRepo,
             $this->lifecycleDependencyGuard($registry),
-            $this->lifecycleInvalidator($cache, $registry),
+            $failInvalidation
+                ? $this->lifecycleFailingInvalidator($registry)
+                : $this->lifecycleInvalidator($cache, $registry),
             $diagnostics ?? new NullModuleDiagnostics(),
         );
 

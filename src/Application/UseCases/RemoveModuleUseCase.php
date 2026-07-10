@@ -10,6 +10,7 @@ use Ewk\LaravelModules\Application\Enums\RemoveStrategy;
 use Ewk\LaravelModules\Application\Support\LifecycleRegistryInvalidator;
 use Ewk\LaravelModules\Application\Support\ModuleDependencyGuard;
 use Ewk\LaravelModules\Application\Support\ModuleDirectoryOperations;
+use Ewk\LaravelModules\Application\Support\ModuleMutationLock;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleRegistryInterface;
 use Ewk\LaravelModules\Contracts\ModuleStateRepositoryInterface;
@@ -28,35 +29,35 @@ final readonly class RemoveModuleUseCase
         private ModuleDirectoryOperations $directoryOps,
         private LifecycleRegistryInvalidator $invalidator,
         private ModuleDiagnosticsInterface $diagnostics = new NullModuleDiagnostics(),
+        private ModuleMutationLock $mutationLock = new ModuleMutationLock(),
     ) {}
 
     public function execute(string $moduleName, RemoveStrategy $strategy = RemoveStrategy::Backup): RemoveModuleResult
     {
-        $module = $this->registry->find($moduleName);
+        return $this->mutationLock->runLifecycle($moduleName, function () use ($moduleName, $strategy): RemoveModuleResult {
+            $module = $this->registry->find($moduleName);
+            $this->dependencyGuard->assertCanRemove($module);
+            $this->diagnostics->lifecycleStarted(LifecycleOperation::Remove, $moduleName);
 
-        $this->dependencyGuard->assertCanRemove($module);
-
-        $this->diagnostics->lifecycleStarted(LifecycleOperation::Remove, $moduleName);
-
-        try {
-            $backupPath = $strategy === RemoveStrategy::Permanent
+            try {
+                $this->invalidator->flushAndReset();
+                $backupPath = $strategy === RemoveStrategy::Permanent
                 ? $this->removePermanently($module)
                 : $this->removeWithBackup($module);
 
-            $this->invalidator->flushAndReset();
+                $this->diagnostics->lifecycleSucceeded(LifecycleOperation::Remove, $moduleName);
 
-            $this->diagnostics->lifecycleSucceeded(LifecycleOperation::Remove, $moduleName);
+                return new RemoveModuleResult(
+                    name: $moduleName,
+                    removedPath: $module->path,
+                    backupPath: $backupPath,
+                );
+            } catch (Throwable $e) {
+                $this->diagnostics->lifecycleFailed(LifecycleOperation::Remove, $moduleName, $e);
 
-            return new RemoveModuleResult(
-                name: $moduleName,
-                removedPath: $module->path,
-                backupPath: $backupPath,
-            );
-        } catch (Throwable $e) {
-            $this->diagnostics->lifecycleFailed(LifecycleOperation::Remove, $moduleName, $e);
-
-            throw $e;
-        }
+                throw $e;
+            }
+        });
     }
 
     private function removePermanently(Module $module): null
