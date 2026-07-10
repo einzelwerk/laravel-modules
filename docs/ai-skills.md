@@ -2,7 +2,7 @@
 
 # AI Skills
 
-Пакет поставляет набор Agent Skills — компактных инструкций для AI-агентов (Claude Code, Codex и других), которые учат агента корректно работать с модульной архитектурой `ewk/laravel-modules` в host-приложении: scaffold модулей, контракты `module.json`/`state.json`, feature toggles и lifecycle-команды.
+Пакет поставляет набор Agent Skills — компактных инструкций для AI-агентов (Claude Code, Codex и других), которые учат агента корректно работать с модульной архитектурой `ewk/laravel-modules` в host-приложении: scaffold модулей, контракты `module.json`/`state.json`, feature toggles, lifecycle и расширение loader pipeline.
 
 ## Что поставляется
 
@@ -10,11 +10,12 @@
 
 | Skill | Когда агент его подгружает |
 |-------|----------------------------|
-| `laravel-modules-create-module` | Создание нового модуля: `make:module`, компоненты `--with`, конвенции директорий, routing types, зависимости |
-| `laravel-modules-architecture` | Написание кода внутри модуля: слои Domain/Application/Http, UseCase/Action/Query, генераторы `make:use-case/action/query/dto/vo` |
+| `laravel-modules-create-module` | Создание нового модуля: `make:module`, компоненты `--with`, runtime-конвенции, routing types, зависимости и per-module MoonShine paths |
+| `laravel-modules-architecture` | Размещение кода и генераторы `make:use-case/action/query/dto/vo`; layered house style как рекомендация, а не runtime-требование |
 | `laravel-modules-manifest-state` | Работа с `module.json` и `state.json`: разрешённые/запрещённые ключи, двухфайловая модель, source provenance |
-| `laravel-modules-feature-toggles` | Чтение и запись фичетоглов: `settings.schema`, `FeatureRepositoryInterface`, write boundary |
-| `laravel-modules-lifecycle` | Установка/обновление/удаление/включение модулей: команды `modules:*`, dependency guard, кеш-семантика |
+| `laravel-modules-feature-toggles` | Чтение и запись фичетоглов: `settings.schema`, `FeatureRepositoryInterface`, write boundary и freshness |
+| `laravel-modules-lifecycle` | UseCase/CLI/MoonShine lifecycle, dependency guards, cache/deployment и Octane reload |
+| `laravel-modules-extend-loader-pipeline` | Собственный `LoaderInterface`: `LoadReport`, skip/failure semantics, priority, container tag и тестирование |
 
 ## Формат
 
@@ -60,4 +61,4 @@ php artisan modules:ai-install
 
 - [CLI](cli.md) - команда `modules:ai-install` и остальные Artisan-команды.
 - [Architecture](architecture.md) - архитектура, которой скиллы учат агентов.
-- [Manifest](manifest.md) - контракт, продублированный в `laravel-modules-manifest-state`.
+- [Manifest](manifest.md) - канонический контракт manifest и state.

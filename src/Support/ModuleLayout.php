@@ -163,6 +163,16 @@ final readonly class ModuleLayout
         return $this->directoryFor($module, ModuleSegment::Seeders);
     }
 
+    public function testsDir(Module $module): string
+    {
+        return $this->directoryFor($module, ModuleSegment::Tests);
+    }
+
+    public function testsNamespace(Module $module): string
+    {
+        return $this->namespaceFor($module, ModuleSegment::Tests);
+    }
+
     public function viewsDir(Module $module): string
     {
         return $this->directoryFor($module, ModuleSegment::Views);

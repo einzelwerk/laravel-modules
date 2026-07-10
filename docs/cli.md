@@ -18,7 +18,7 @@
 | `modules:update` | Обновляет модуль с backup и merge settings values |
 | `modules:remove` | Удаляет модуль с backup или без |
 | `modules:ai-install` | Копирует поставляемые AI agent skills в директории скиллов host-приложения |
-| `make:*` с `--module` | Module-aware режим native Laravel-генераторов (см. [Module-aware генераторы](#module-aware-генераторы)) |
+| `make:*` с `--module` | Module-aware режим native Laravel-генераторов, включая `make:test` (см. [Module-aware генераторы](#module-aware-генераторы)) |
 | `make:use-case` / `make:action` / `make:query` / `make:dto` / `make:vo` | Архитектурные генераторы пакета |
 
 ## Build cache
@@ -182,9 +182,11 @@ php artisan make:model Post --module=blog -mfs
 php artisan make:controller PostController --module=blog --model=Post --requests
 php artisan make:mail Digest --module=blog --markdown=mail.digest
 php artisan make:component Alert --module=blog
+php artisan make:test CreatePostTest --module=blog --phpunit
+php artisan make:test MoneyTest --module=blog --unit --pest
 ```
 
-Поддерживаемые native-команды и их «дом» внутри модуля (22 команды с явным размещением):
+Поддерживаемые native-команды и их «дом» внутри модуля (23 команды с явным размещением):
 
 | Команда | Размещение в модуле |
 |---------|---------------------|
@@ -210,8 +212,61 @@ php artisan make:component Alert --module=blog
 | `make:factory` | `Database/Factories` |
 | `make:seeder` | `Database/Seeders` |
 | `make:migration` | `Database/Migrations` (через native `--path`) |
+| `make:test` | `Tests/Feature` или `Tests/Unit` с `--unit` |
 
-Под-генераторы наследуют `--module`: `make:model -mfs --module=blog` создаёт model, migration, factory и seeder только внутри модуля, а сгенерированная model ссылается на module factory namespace. `make:controller --requests` кладёт form requests в `Http/Requests` модуля. В module-aware режиме matching-test опции (`--test`, `--pest`, `--phpunit`) отклоняются fail-fast — поставляемые модули не несут host-тестов.
+Под-генераторы наследуют `--module`: `make:model -mfs --module=blog` создаёт model, migration, factory и seeder только внутри модуля, а сгенерированная model ссылается на module factory namespace. `make:controller --requests` кладёт form requests в `Http/Requests` модуля. Matching-test опции (`--test`, `--pest`, `--phpunit`) других генераторов пока отклоняются fail-fast, чтобы не создать тест в неверном месте; у `make:test --module` опции `--pest` и `--phpunit` штатно выбирают формат теста.
+
+`make:test --module=blog` хранит тест вместе с кодом модуля и сохраняет native Laravel semantics: feature test создаётся в `Tests/Feature`, `--unit` переключает каталог на `Tests/Unit`, `--pest` и `--phpunit` выбирают native stub.
+
+### PHPUnit discovery для тестов модулей
+
+Пакет не регистрирует эти каталоги автоматически: test discovery принадлежит конфигурации и CLI PHPUnit, а Laravel service providers не расширяют его testsuites. Поэтому host-приложение один раз добавляет module directories в `phpunit.xml`:
+
+```xml
+<testsuites>
+    <testsuite name="Unit">
+        <directory suffix="Test.php">tests/Unit</directory>
+        <directory suffix="Test.php">app/Modules/*/Tests/Unit</directory>
+    </testsuite>
+    <testsuite name="Feature">
+        <directory suffix="Test.php">tests/Feature</directory>
+        <directory suffix="Test.php">app/Modules/*/Tests/Feature</directory>
+    </testsuite>
+</testsuites>
+```
+
+После этого обычные `php artisan test`, `vendor/bin/phpunit` и Composer scripts host-приложения находят тесты модулей. Дополнительные project-specific suites подключаются тем же способом, например:
+
+```xml
+<directory suffix="Test.php">app/Modules/*/Tests/OpenAPI</directory>
+```
+
+Если coverage source включает весь `app/`, тесты модулей нужно исключить из production source metrics:
+
+```xml
+<source>
+    <include>
+        <directory>app</directory>
+    </include>
+    <exclude>
+        <directory>app/Modules/*/Tests</directory>
+    </exclude>
+</source>
+```
+
+Поскольку тесты находятся под PSR-4 root `app/`, для production optimized autoload рекомендуется исключить их из classmap в `composer.json` host-приложения:
+
+```json
+{
+  "autoload": {
+    "exclude-from-classmap": [
+      "**/Tests/**"
+    ]
+  }
+}
+```
+
+Это исключение не мешает PHPUnit подключать найденные test files.
 
 `make:migration --module` транслирует `--module` в native `--path`/`--realpath`, поэтому каталог `Database/Migrations` модуля создаётся автоматически, если его ещё нет — даже когда модуль был отскаффолен без `--with=database`. Это осознанный framework-fit: рабочий путь «минимальный модуль → первая миграция» не требует предварительного `--with=database`, а миграция корректно подхватывается `MigrationLoader`.
 
@@ -231,7 +286,6 @@ php artisan make:vo Money --module=blog                # <корень моду�
 
 | Command family | Status |
 |----------------|--------|
-| `make:test --module` | Out of scope — модули не несут собственных тестов |
 | Generic `make:class/interface/trait/enum/scope/view/config` с `--module` | Roadmap — у них нет конвенционного «дома» в модуле, остаются host-командами |
 | MoonShine-генераторы | Out of scope — артефакты создаёт сам MoonShine |
 

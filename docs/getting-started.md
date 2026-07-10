@@ -14,12 +14,11 @@
 
 Optional packages:
 
-- `moonshine/core` и `moonshine/contracts` для лёгкого MoonShine 4 моста — явной
-  регистрации модульных ресурсов и страниц.
-- `moonshine/moonshine` — **полный стек MoonShine v4 на Laravel 12/13** для admin-UI
-  управления модулями (Index/Form/Detail, меню). Только лёгкого bridge для UI
-  недостаточно — нужен весь CRUD/UI-стек; см. [docs/moonshine.md → Требуемые пакеты](moonshine.md#требуемые-пакеты).
-- `inertiajs/inertia-laravel` для загрузки модульных `Routes/inertia.php`.
+- `inertiajs/inertia-laravel` — для `Routes/inertia.php`.
+- `moonshine/core` + `moonshine/contracts` — для регистрации ресурсов модулей.
+- `moonshine/moonshine` — для package-level admin UI.
+
+Различия MoonShine-сценариев описаны в [MoonShine](moonshine.md#требуемые-пакеты).
 
 ## Установка
 
@@ -57,56 +56,21 @@ return [
 
 Каждая дочерняя директория считается модулем только при наличии `module.json`.
 
-## Минимальный модуль
+## Первый модуль
 
-Используйте `make:module` для создания структуры модуля:
+Создайте модуль командой:
 
 ```bash
 php artisan make:module blog
 ```
 
-Или создайте директорию вручную:
+Команда создаёт `app/Modules/Blog`, immutable `module.json`, ServiceProvider и
+приватный `storage/app/private/modules/blog/state.json`. Без state-файла модуль
+обнаруживается, но считается disabled.
 
-```text
-app/Modules/Blog/
-|-- Routes/
-|   `-- web.php
-`-- module.json
-```
-
-Минимальный `module.json` (immutable manifest):
-
-```json
-{
-  "schema_version": 1,
-  "meta": {
-    "name": "blog",
-    "kind": "module",
-    "version": "1.0.0"
-  },
-  "settings": {
-    "schema": {}
-  }
-}
-```
-
-`schema_version`, `meta.name`, `meta.kind` и `meta.version` — обязательные; без любого из них manifest отклоняется с `InvalidManifestException`.
-
-Mutable state хранится отдельно в `state.json`. При использовании `make:module` state создаётся автоматически. При ручной настройке создайте файл в state-хранилище:
-
-```text
-storage/app/private/modules/blog/state.json
-```
-
-```json
-{
-  "enabled": true
-}
-```
-
-Если `state.json` отсутствует, модуль остаётся registered, но получает default disabled state. Pipeline не применит loaders к такому модулю, пока state не будет создан через lifecycle-команду или `ModuleStateRepository`.
-
-Source-артефакты модулей для `modules:install` и `modules:update` не должны содержать `state.json`: этот файл принадлежит приватному storage host-приложения.
+Полный формат обоих файлов и правила source-архивов описаны в
+[Manifest](manifest.md). Поддерживаемые каталоги модуля перечислены в
+[Module Structure](module-structure.md).
 
 ## Проверка discovery cache
 
@@ -135,10 +99,12 @@ php artisan modules:optimize-clear
 
 При boot Laravel-приложения `ModuleLoaderServiceProvider` создаёт `ModuleLoaderPipeline` и применяет default loaders к enabled-модулям в dependency order.
 
-Текущий runtime загружает все 15 поддерживаемых путей модуля — от конфигов и провайдеров до middleware, observers, policies и broadcast channels. Полный список см. в [Module Structure](module-structure.md).
+Текущий runtime использует 15 loaders. Layout показан в
+[Module Structure](module-structure.md), а поведение каждого loader — в
+[Loaders](loaders.md).
 
 ## See Also
 
-- [Module Structure](module-structure.md) - поддерживаемые и roadmap-only пути.
+- [Module Structure](module-structure.md) - поддерживаемые пути модуля.
 - [Manifest](manifest.md) - обязательные поля `module.json`.
 - [CLI](cli.md) - реализованные Artisan-команды.

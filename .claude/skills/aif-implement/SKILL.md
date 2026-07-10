@@ -48,6 +48,7 @@ Handoff sync is handled inline — see **Step 0.2** (after reading the plan file
 1. Read `.ai-factory/config.yaml` if it exists to resolve:
    - `paths.description`, `paths.architecture`, `paths.rules_file`, `paths.roadmap`, `paths.research`
    - `paths.plan`, `paths.plans`, `paths.fix_plan`, `paths.patches`
+   - `paths.archive`
    - `paths.rules`
    - `language.ui`, `language.artifacts`
    - `git.enabled`, `git.base_branch`, `git.create_branches`
@@ -461,12 +462,16 @@ Then continue with normal execution using the selected plan file.
 4. `paths.plan` (from `/aif-plan fast`) - fallback when no full plan exists
 5. `paths.fix_plan` - redirect to `/aif-fix` (from `/aif-fix` plan mode)
 
+**Note:** Plan discovery scans `paths.plans/` only. Plans archived to `paths.archive/plans/` by `/aif-archive` are excluded from discovery.
+
 **Read the plan file** to understand:
 
 - Context and settings (testing, logging preferences)
 - Commit checkpoints (when to commit)
 - Task dependencies
 - Task checklist format (`- [ ]` / `- [x]`) to keep progress synced
+- Original request: when `## Original Request` exists, treat it as useful original scope context. It helps explain why the plan exists, but the executable implementation inputs remain the task checklist, settings, dependencies, and committed `## Research Context`.
+- Research linkage: if the plan contains `## Research Context`, a `Source:` / `Reference:` line pointing to `RESEARCH.md`, or any path/link to the resolved `paths.research` artifact, treat the Research Context embedded in the plan as the committed requirements snapshot. Read the resolved research artifact before executing tasks only to verify the committed revision marker (`Updated:` and/or `SHA256:` in the plan source line) and to consult `## Sessions` for rationale when needed. If the source line lacks a revision marker or the current `Active Summary` revision differs, emit `WARN [research-drift]` and continue using the plan's embedded Research Context as scope; do not apply requirements from the newer Active Summary unless the user explicitly asks to rebase/refine the plan. A linked plan without `Updated:` or `SHA256:` is a legacy unverified research link, not proof that the current `RESEARCH.md` is still authoritative. Skipping this drift check is a bug.
 
 **Immediately after reading the plan file, check the first line for `<!-- handoff:task:<uuid> -->`:**
 

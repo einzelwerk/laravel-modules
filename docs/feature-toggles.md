@@ -4,46 +4,14 @@
 
 Feature toggles - это настройки модулей. Schema задаётся в `module.json` (иммутабельный manifest); explicit values хранятся в `state.json` (`storage/app/private/modules/{name}/`).
 
-## Schema (в `module.json`)
+## Schema и values
 
-```json
-{
-  "settings": {
-    "schema": {
-      "enable_comments": {
-        "type": "bool",
-        "default": true
-      },
-      "max_posts_per_page": {
-        "type": "int",
-        "default": 20,
-        "min": 1,
-        "max": 100
-      },
-      "moderation_mode": {
-        "type": "enum",
-        "default": "auto",
-        "options": ["auto", "manual", "off"]
-      }
-    }
-  }
-}
-```
+`module.json` задаёт immutable schema с типами `bool`, `int`, `string` и `enum`.
+`state.json` хранит только explicit overrides; отсутствующее значение берётся из
+schema default.
 
-## Values (в `state.json`)
-
-```json
-{
-  "settings": {
-    "values": {
-      "enable_comments": false,
-      "max_posts_per_page": 50
-    }
-  }
-}
-```
-
-`settings.values` не обязан повторять defaults. Missing values fallback'ятся на `settings.schema` из `module.json`.
+Формат полей, ограничения типов и JSON-примеры находятся в
+[Manifest](manifest.md#settingsschema).
 
 ## Runtime API
 
@@ -108,4 +76,4 @@ Typed methods бросают `FeatureTypeMismatchException`, если resolved v
 
 - [Manifest](manifest.md) - schema и value format.
 - [Architecture](architecture.md) - scoped binding и cache behavior.
-- [Configuration](configuration.md) - module discovery settings.
+- [MoonShine](moonshine.md) - UI для редактирования values.

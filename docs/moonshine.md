@@ -1,4 +1,4 @@
-[← Configuration](configuration.md) · [Back to README](../README.md) · [Feature Toggles →](feature-toggles.md)
+[← Configuration](configuration.md) · [Back to README](../README.md) · [Architecture →](architecture.md)
 
 # MoonShine Admin UI
 
@@ -28,7 +28,10 @@
   группируются по `settings.schema.*.group`: `bool → Switcher`, `int → Number`
   (с `min`/`max`), `enum → Select`, `string → Text`. Валидация — на странице
   (`rules()`); запись — через `ModuleStateRepository::writeValues()` объектом
-  `FeatureValues`. Дефолты остаются в схеме: персистятся только явные override'ы.
+  `FeatureValues`. Значение `settings.schema.*.label`, если оно задано, разрешается
+  через текущую локаль Laravel Translator и может быть translation key модуля;
+  без него UI humanize'ит key фичи. Дефолты остаются в схеме: персистятся только
+  явные override'ы.
 - **Detail (debug)** — read-only превью: пути, namespace, версия, зависимости и
   вычисленные зависимые, порядок загрузки, provenance (`source` из `state.json`) и
   текущие значения фич. Страница **не читает логи**.
@@ -193,11 +196,11 @@ lifecycle-операция (нет соответствующего `LifecycleOp
 Вне текущего runtime (помечено как будущие фазы):
 
 - установка/обновление модулей через zip-upload прямо в UI;
-- i18n меток feature-схемы из `settings.schema.*.label`.
+- i18n для `settings.schema.*.description`, заголовков групп и enum option labels;
+- дополнительные типы feature schema и соответствующие MoonShine-поля.
 
 ## See Also
 
-- [Feature Toggles](feature-toggles.md) — feature schema, values и scoped repository.
 - [Configuration](configuration.md) — `modules.moonshine.*` и прочие опции.
-- [Architecture](architecture.md) — registry, loader pipeline, lifecycle UseCase'ы.
+- [Feature Toggles](feature-toggles.md) — feature schema, values и scoped repository.
 - [CLI](cli.md) — те же lifecycle-операции из консоли.
