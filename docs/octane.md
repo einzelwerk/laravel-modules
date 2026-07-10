@@ -103,7 +103,7 @@ migrations, …) тоже отрабатывают только на boot. По�
 
 ## Admin UI и `octane:reload`
 
-MoonShine admin UI (реализован, optional — см. [docs/moonshine.md](moonshine.md)) меняет
+MoonShine admin UI (реализован, optional — см. [MoonShine](moonshine.md)) меняет
 `enabled` модулей по HTTP **внутри** воркера через `EnableModuleUseCase` /
 `DisableModuleUseCase` / `RemoveModuleUseCase`. Поскольку loader pipeline прогоняется
 один раз на старте воркера и повторно не запускается, после такой мутации нужен
@@ -118,7 +118,5 @@ MoonShine admin UI (реализован, optional — см. [docs/moonshine.md]
 ## See Also
 
 - [Feature Toggles](feature-toggles.md) — scoped repository и per-request значения.
-- [Architecture](architecture.md) — registry, snapshot, loader pipeline, lifecycle.
-- [Diagnostic Logging](logging.md) — `modules.logging` тоже читается на старте воркера.
-- [Deployment](deployment.md) — порядок кеширования в Docker и симптом «все роуты 404».
+- [Deployment](deployment.md) — порядок кеширования и reload после lifecycle-команд.
 - [CLI](cli.md) — команды, после которых нужен `octane:reload`.

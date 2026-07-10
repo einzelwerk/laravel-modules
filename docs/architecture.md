@@ -1,4 +1,4 @@
-[← Configuration](configuration.md) · [Back to README](../README.md) · [Loaders →](loaders.md)
+[← MoonShine](moonshine.md) · [Back to README](../README.md) · [Loaders →](loaders.md)
 
 # Architecture
 
@@ -28,78 +28,12 @@
 
 ## Loader pipeline
 
-Default loaders tagged через `ModuleLoaderServiceProvider::LOADER_TAG`.
+Provider собирает tagged loaders, сортирует их по `priority()` и применяет к
+enabled-модулям в dependency order. Ошибка одного loader изолируется, а результат
+каждой попытки передаётся в `ModuleDiagnosticsInterface` как `LoadReport`.
 
-| Loader | Priority | Loads |
-|--------|----------|-------|
-| `ConfigLoader` | 10 | `Config/*.php` |
-| `ServiceProviderLoader` | 20 | `Providers/*ServiceProvider.php` |
-| `MigrationLoader` | 30 | `Database/Migrations/` |
-| `FactoryLoader` | 31 | `Database/Factories/` |
-| `LangLoader` | 32 | `Lang/` |
-| `ViewLoader` | 33 | `Resources/views/` |
-| `BladeComponentLoader` | 34 | `View/Components/` |
-| `EventLoader` | 35 | `Domain/Listeners/` |
-| `ObserverLoader` | 36 | `Domain/Observers/` |
-| `PolicyLoader` | 37 | `Domain/Policies/` |
-| `CommandLoader` | 40 | `Console/Commands/` |
-| `MiddlewareLoader` | 45 | `Http/Middleware/` |
-| `RouteLoader` | 50 | `Routes/<type>.php` для каждого `modules.routing.types` (`Routes/api.php`, `Routes/web.php`, `Routes/inertia.php`, …) |
-| `ConsoleRouteLoader` | 51 | `Routes/console.php` |
-| `BroadcastLoader` | 52 | `Routes/channels.php` |
-
-Меньшее значение priority выполняется раньше. Pipeline изолирует ошибки: исключение в одном loader не останавливает загрузку остальных. Каждый `load()` возвращает `LoadReport`, а pipeline скармливает его инъецированному `ModuleDiagnosticsInterface` (см. [Logging](logging.md)).
-
-## Custom loader example
-
-```php
-<?php
-
-declare(strict_types=1);
-
-namespace App\Modules\Support;
-
-use Ewk\LaravelModules\Contracts\LoaderInterface;
-use Ewk\LaravelModules\Loaders\VO\LoadReport;
-use Ewk\LaravelModules\Loaders\VO\SkipReason;
-use Ewk\LaravelModules\Manifest\VO\Module;
-
-final readonly class TranslationLoader implements LoaderInterface
-{
-    public function load(Module $module): LoadReport
-    {
-        // Ранний return при отсутствии предусловия:
-        // return LoadReport::skipped(SkipReason::NoDirectory);
-
-        // Register module translations here.
-
-        return LoadReport::applied(['translations' => ['Lang']]);
-    }
-
-    public function priority(): int
-    {
-        return 40;
-    }
-}
-```
-
-`LoaderInterface::load()` возвращает `LoadReport` (`applied(artifacts)` либо
-`skipped(reason)`) — это субстрат для централизованной диагностики в pipeline.
-Контракт остаётся тонким: только `load()` и `priority()`.
-
-Зарегистрируйте и tagged loader в service provider host-приложения:
-
-```php
-<?php
-
-declare(strict_types=1);
-
-use App\Modules\Support\TranslationLoader;
-use Ewk\LaravelModules\Providers\ModuleLoaderServiceProvider;
-
-$this->app->singleton(TranslationLoader::class);
-$this->app->tag([TranslationLoader::class], ModuleLoaderServiceProvider::LOADER_TAG);
-```
+Полный список 15 loaders, причины пропуска и пример custom loader находятся в
+[Loaders](loaders.md).
 
 ## Production cache
 
@@ -137,9 +71,10 @@ Feature values читаются из `state.json`, а не из production regis
 
 ## Optional MoonShine bridge
 
-MoonShine-мост не является pipeline loader. `ModuleLoaderServiceProvider` регистрирует `MoonShineModuleAutoloader` только когда существует `MoonShine\Contracts\Core\DependencyInjection\CoreContract`.
-
-Bridge ставит package-style `callAfterResolving()` hook, поэтому работает и когда MoonShine core уже resolved. После resolve MoonShine core `ModuleResourceDiscovery` находит конкретные `ResourceContract`/`PageContract`-классы в деревьях всех enabled-модулей, а `MoonShineModuleAutoloader` регистрирует их одним явным вызовом `$core->resources([...])->pages([...])` (vendor-канал `$core->autoload()` не используется: он мемоизирует первый namespace-скан и терял бы все модули после первого — см. [MoonShine](moonshine.md)).
+MoonShine-мост не является pipeline loader и регистрируется только при наличии
+`CoreContract`. Он находит resources/pages enabled-модулей и подключает их после
+resolve MoonShine core. Детали discovery и admin UI находятся в
+[MoonShine](moonshine.md).
 
 ## Lifecycle layer
 
@@ -211,20 +146,12 @@ Lifecycle-команды не запускают и не откатывают м
 
 ## Diagnostic logging
 
-Opt-in диагностический слой переводит события discovery, cache, loader pipeline и
-lifecycle в структурные лог-записи. Контракт `Contracts\ModuleDiagnosticsInterface`
-реализуют `Support\Logging\ModuleLogger` (поверх инъецированного
-`Psr\Log\LoggerInterface`-канала) и `Support\Logging\NullModuleDiagnostics`
-(silent default). `ModuleLoaderServiceProvider` биндит реализацию singleton'ом по
-`modules.logging.enabled`, читая конфиг через типизированный `Repository` и резолвя
-канал через `$app->make('log')->channel($name)`. Потребители (scanner, snapshot
-builder, registry, cache, pipeline, lifecycle UseCases) тайпхинтят интерфейс с
-дефолт-резолвом в null-object. Context — только whitelisted-скаляры; feature values
-и секреты не логируются. Подробности — в [Logging](logging.md).
+Core зависит от `ModuleDiagnosticsInterface`; adapter выбирается через
+`modules.logging.enabled`, а default-реализация остаётся silent null object.
+События, уровни и whitelist context принадлежат [Logging](logging.md).
 
 ## See Also
 
 - [Manifest](manifest.md) - manifest validation и write boundary.
-- [Feature Toggles](feature-toggles.md) - scoped runtime values.
-- [Logging](logging.md) - диагностический слой, каталог событий, whitelist.
-- [CLI](cli.md) - cache commands и optimizer hooks.
+- [Loaders](loaders.md) - loader contract и default pipeline.
+- [Logging](logging.md) - каталог диагностических событий.

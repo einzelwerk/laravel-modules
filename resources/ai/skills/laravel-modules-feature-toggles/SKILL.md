@@ -1,53 +1,42 @@
 ---
 name: laravel-modules-feature-toggles
-description: Use when reading or writing module feature toggles (settings) in a Laravel app that uses ewk/laravel-modules — defining settings.schema, reading values through FeatureRepositoryInterface, and writing overrides through the state repository.
+description: Define, read, validate, or write runtime module settings in ewk/laravel-modules. Use for settings.schema types and defaults, FeatureRepositoryInterface getters, explicit state.json overrides, ModuleStateRepositoryInterface writes, MoonShine-backed settings forms, and Octane-safe freshness.
 ---
 
 # Feature Toggles
 
-Feature toggles are per-module settings with no database: the schema (types and defaults) lives in the immutable `module.json`, explicit overrides live in `state.json`.
+Define types and optional defaults in immutable `module.json`; persist only
+explicit overrides in host-owned `state.json`.
 
-## Defining the schema (`module.json` → `settings.schema`)
+## Define schema
 
 ```json
 {
   "settings": {
     "schema": {
-      "enable_comments": { "type": "bool", "default": true, "label": "Enable comments" },
-      "max_posts_per_page": { "type": "int", "default": 20, "min": 1, "max": 100 },
-      "api_token_prefix": { "type": "string", "default": "blog_", "min": 1, "max": 16 },
-      "moderation_mode": { "type": "enum", "default": "auto", "options": ["auto", "manual", "off"] }
+      "enable_comments": { "type": "bool", "default": true },
+      "max_posts": { "type": "int", "default": 20, "min": 1, "max": 100 },
+      "prefix": { "type": "string", "default": "blog_", "min": 1, "max": 16 },
+      "mode": { "type": "enum", "default": "auto", "options": ["auto", "manual"] }
     }
   }
 }
 ```
 
-| Key | Required | Applies to | Notes |
-|-----|----------|-----------|-------|
-| `type` | yes | all | `bool`, `int`, `string`, `enum` |
-| `default` | no | all | Normalized against type and constraints on manifest read |
-| `min` / `max` | no | `int`, `string` | Value range for `int`; UTF-8 character length for `string`. Forbidden for `bool`/`enum`; `min` must not exceed `max` |
-| `options` | for `enum` | `enum` only | Non-empty list of unique non-empty strings; forbidden for other types |
-| `label`, `description`, `group` | no | all | UI metadata — ignored by the runtime |
+| Key | Rule |
+|---|---|
+| `type` | Required: `bool`, `int`, `string`, or `enum` |
+| `default` | Optional; must satisfy the feature type and constraints |
+| `min`, `max` | Optional integer bounds for `int`, UTF-8 length bounds for `string` |
+| `options` | Required non-empty unique string list for `enum`; forbidden otherwise |
+| `label`, `description`, `group` | Optional display metadata |
 
-Unknown keys in a feature definition fail manifest validation.
+Unknown definition keys are invalid. `min`/`max` are forbidden for `bool` and
+`enum`; `min` cannot exceed `max`.
 
-## Defaults vs overrides
+## Read resolved values
 
-The schema holds defaults. `state.json` → `settings.values` holds **only explicit overrides** — a missing key resolves to the schema default without ever being written to the file. Don't copy defaults into values.
-
-## Reading values: `FeatureRepositoryInterface`
-
-Inject `Ewk\LaravelModules\Contracts\FeatureRepositoryInterface` through the constructor — never resolve it via facades or `app()`:
-
-```php
-public function get(string $moduleName, string $key): bool|int|string;
-public function getBool(string $moduleName, string $key): bool;
-public function getInt(string $moduleName, string $key): int;
-public function getString(string $moduleName, string $key): string;
-```
-
-In a UseCase:
+Inject `Ewk\LaravelModules\Contracts\FeatureRepositoryInterface`:
 
 ```php
 final readonly class PublishPostUseCase
@@ -56,80 +45,45 @@ final readonly class PublishPostUseCase
         private FeatureRepositoryInterface $features,
     ) {}
 
-    public function execute(PublishPostDto $dto): void
+    public function execute(): void
     {
-        if (! $this->features->getBool('blog', 'enable_comments')) {
-            // skip comment bootstrapping
-        }
-
-        $mode = $this->features->getString('blog', 'moderation_mode');
+        $enabled = $this->features->getBool('blog', 'enable_comments');
+        $limit = $this->features->getInt('blog', 'max_posts');
+        $mode = $this->features->getString('blog', 'mode');
     }
 }
 ```
 
-In an invokable controller (constructor DI, no helpers):
+Available methods are `get()`, `getBool()`, `getInt()`, and `getString()`.
+Resolution uses an explicit override first, then the schema default. If neither
+exists, `FeatureNotFoundException` is thrown. The same exception covers an
+undefined key; an unknown module throws `ModuleNotFoundException`, and a wrong
+typed getter throws `FeatureTypeMismatchException`.
+
+## Write explicit overrides
+
+Construct a validated `FeatureValues` value and write through the state repository:
 
 ```php
-use Illuminate\Contracts\View\Factory as ViewFactory;
-use Illuminate\Contracts\View\View;
+$module = $registry->find('blog');
 
-final class ListPostsController
-{
-    public function __construct(
-        private readonly FeatureRepositoryInterface $features,
-        private readonly ViewFactory $views,
-    ) {}
-
-    public function __invoke(): View
-    {
-        $perPage = $this->features->getInt('blog', 'max_posts_per_page');
-
-        return $this->views->make('blog::posts.index', ['posts' => Post::query()->paginate($perPage)]);
-    }
-}
+$states->writeValues($module, FeatureValues::fromArray(
+    ['enable_comments' => false],
+    $module->features,
+    $module->name,
+    $module->manifestPath(),
+));
 ```
 
-Typed getters throw `FeatureTypeMismatchException` when the resolved value doesn't match the requested type. Other error cases: unknown module → `ModuleNotFoundException`, undefined key → `FeatureNotFoundException`.
+Do not write defaults into `settings.values`, edit JSON directly, or store values
+in `module.json`. MoonShine's optional module form follows the same boundary and
+persists only explicit overrides.
 
-## Runtime semantics
+## Keep values fresh
 
-- The binding is **scoped**, not singleton: values are cached per request and re-read on the next one, which keeps long-running workers (Octane and similar) free of stale values.
-- Values are read from `state.json` via `ModuleStateRepositoryInterface::readValues()` — never from the `modules:optimize` cache. Changing a value requires **no cache clear**; it is live on the next request.
+`FeatureRepositoryInterface` is scoped. It caches within the current request or
+container scope, then rereads `state.json` in the next scope. Feature values are
+never read from `modules:optimize`; changing them needs neither cache rebuild nor
+`octane:reload`.
 
-## Writing values
-
-The only sanctioned write path is the state repository — it validates each value against the schema and writes atomically:
-
-```php
-use Ewk\LaravelModules\Contracts\ModuleRegistryInterface;
-use Ewk\LaravelModules\Contracts\ModuleStateRepositoryInterface;
-use Ewk\LaravelModules\Manifest\VO\FeatureValues;
-
-final readonly class UpdateBlogSettingsUseCase
-{
-    public function __construct(
-        private ModuleRegistryInterface $registry,
-        private ModuleStateRepositoryInterface $states,
-    ) {}
-
-    public function execute(bool $enableComments): void
-    {
-        $module = $this->registry->find('blog');
-
-        $this->states->writeValues($module, FeatureValues::fromArray(
-            ['enable_comments' => $enableComments],
-            $module->features,
-            $module->name,
-            $module->manifestPath(),
-        ));
-    }
-}
-```
-
-Never edit `state.json` with raw file writes, and never write values into `module.json` — the manifest is immutable at runtime.
-
-## Pitfalls
-
-- `label`/`description`/`group` are display metadata only; don't expect them to change behavior.
-- An `enum` value must be one of `options`; an out-of-range `int` or too-long `string` fails validation on read **and** write.
-- Don't cache feature values in your own singletons — that re-introduces the staleness the scoped binding exists to prevent.
+Do not copy resolved values into singleton or static application state.

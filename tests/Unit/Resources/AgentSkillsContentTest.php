@@ -59,6 +59,50 @@ final class AgentSkillsContentTest extends TestCase
         }
     }
 
+    #[Test]
+    public function bundledSkillsTrackCriticalRuntimeBoundaries(): void
+    {
+        $expectations = [
+            'laravel-modules-create-module' => [
+                '`MoonShine/Resources/`, `MoonShine/Pages/`',
+                'enabled modules',
+            ],
+            'laravel-modules-architecture' => [
+                'it does not require every host application',
+                'recommended house style, not a loader requirement',
+            ],
+            'laravel-modules-feature-toggles' => [
+                'If neither exists, `FeatureNotFoundException` is thrown.',
+                'neither cache rebuild nor `octane:reload`',
+            ],
+            'laravel-modules-lifecycle' => [
+                'optional MoonShine UI delegates enable, disable, and',
+                'Under Octane, always run `php artisan octane:reload`',
+            ],
+            'laravel-modules-extend-loader-pipeline' => [
+                '`LoaderInterface::load()`',
+                'ModuleLoaderServiceProvider::LOADER_TAG',
+                'continues with other loaders and modules',
+            ],
+        ];
+
+        foreach ($expectations as $skill => $needles) {
+            $path = $this->skillPath($skill);
+            $content = file_get_contents($path);
+            self::assertNotFalse($content);
+            $normalized = preg_replace('/\s+/', ' ', $content);
+            self::assertNotNull($normalized);
+
+            foreach ($needles as $needle) {
+                self::assertStringContainsString(
+                    $needle,
+                    $normalized,
+                    "Bundled skill [{$skill}] must document the runtime boundary [{$needle}].",
+                );
+            }
+        }
+    }
+
     /**
      * @return list<string>
      */
@@ -73,6 +117,11 @@ final class AgentSkillsContentTest extends TestCase
         sort($entries);
 
         return $entries;
+    }
+
+    private function skillPath(string $skill): string
+    {
+        return \dirname(__DIR__, 3) . "/resources/ai/skills/{$skill}/SKILL.md";
     }
 
     /**

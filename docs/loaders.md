@@ -219,6 +219,5 @@ public function register(): void
 ## See Also
 
 - [Architecture](architecture.md) — pipeline, registry, cache и dependency flow.
-- [Module Structure](module-structure.md) — соглашения о папках с точки зрения автора модуля.
-- [Configuration](configuration.md) — `modules.routing.types` и прочие опции.
-- [Logging](logging.md) — события `pipeline.finished` и диагностика `LoadReport`.
+- [Module Structure](module-structure.md) — соглашения о папках модуля.
+- [Logging](logging.md) — диагностика `LoadReport`.
