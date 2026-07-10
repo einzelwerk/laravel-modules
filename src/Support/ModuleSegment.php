@@ -37,6 +37,7 @@ enum ModuleSegment: string
     case Seeders = 'Database/Seeders';
     case Components = 'View/Components';
     case Commands = 'Console/Commands';
+    case Tests = 'Tests';
     case Views = 'Resources/views';
 
     /**

@@ -56,7 +56,7 @@ trait ModuleAwareGenerator
             return self::FAILURE;
         }
 
-        if ($module instanceof Module && $this->shouldGenerateMatchingTest()) {
+        if ($module instanceof Module && $this->rejectsMatchingTestOptions() && $this->shouldGenerateMatchingTest()) {
             $this->components->error(
                 'Module-aware generators do not create matching tests; remove the --test, --pest, or --phpunit option.',
             );
@@ -203,6 +203,16 @@ trait ModuleAwareGenerator
         $options[] = ModuleOption::make('Generate the class inside the given module');
 
         return $options;
+    }
+
+    /**
+     * Most generators use these options to create an additional matching test,
+     * which remains unsupported in module mode. `make:test` overrides this
+     * because `--pest` and `--phpunit` select the format of its primary output.
+     */
+    protected function rejectsMatchingTestOptions(): bool
+    {
+        return true;
     }
 
     /**

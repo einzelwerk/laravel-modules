@@ -27,6 +27,7 @@ use Ewk\LaravelModules\Console\Commands\Make\MakeRequest;
 use Ewk\LaravelModules\Console\Commands\Make\MakeResource;
 use Ewk\LaravelModules\Console\Commands\Make\MakeRule;
 use Ewk\LaravelModules\Console\Commands\Make\MakeSeeder;
+use Ewk\LaravelModules\Console\Commands\Make\MakeTest;
 use Illuminate\Console\Application as ConsoleApplication;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Console\Factories\FactoryMakeCommand;
@@ -49,6 +50,7 @@ use Illuminate\Foundation\Console\ProviderMakeCommand;
 use Illuminate\Foundation\Console\RequestMakeCommand;
 use Illuminate\Foundation\Console\ResourceMakeCommand;
 use Illuminate\Foundation\Console\RuleMakeCommand;
+use Illuminate\Foundation\Console\TestMakeCommand;
 use Illuminate\Routing\Console\ControllerMakeCommand;
 use Illuminate\Routing\Console\MiddlewareMakeCommand;
 use Illuminate\Support\Composer;
@@ -96,6 +98,7 @@ final class ModuleGeneratorCommandsServiceProvider extends ServiceProvider
         ComponentMakeCommand::class => MakeComponent::class,
         FactoryMakeCommand::class => MakeFactory::class,
         SeederMakeCommand::class => MakeSeeder::class,
+        TestMakeCommand::class => MakeTest::class,
     ];
 
     #[Override]
