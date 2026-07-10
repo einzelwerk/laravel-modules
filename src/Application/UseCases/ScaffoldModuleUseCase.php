@@ -11,6 +11,7 @@ use Ewk\LaravelModules\Application\Support\LifecycleRegistryInvalidator;
 use Ewk\LaravelModules\Application\Support\ModuleDirectoryOperations;
 use Ewk\LaravelModules\Application\Support\ModuleDirectoryPaths;
 use Ewk\LaravelModules\Application\Support\ModuleSkeletonBuilder;
+use Ewk\LaravelModules\Application\Support\ModuleMutationLock;
 use Ewk\LaravelModules\Application\Support\PartialModuleRollback;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleManifestRepositoryInterface;
@@ -52,6 +53,7 @@ final readonly class ScaffoldModuleUseCase
         private ModuleDirectoryOperations $directoryOps,
         private PartialModuleRollback $rollback,
         private ModuleDiagnosticsInterface $diagnostics = new NullModuleDiagnostics(),
+        private ModuleMutationLock $mutationLock = new ModuleMutationLock(),
     ) {}
 
     public function execute(ScaffoldModuleConfig $config): ScaffoldModuleResult
@@ -64,87 +66,89 @@ final readonly class ScaffoldModuleUseCase
 
         $targetPath = $this->paths->targetModulePath($targetRoot, $config->name);
 
-        $this->assertNotExists($config->name, $targetPath, $config->force);
-
-        if ($config->force && $this->directoryOps->exists($targetPath)) {
-            try {
-                $this->directoryOps->deleteDirectory($targetPath);
-            } catch (DirectoryOperationException $e) {
-                throw ModuleScaffoldException::forModule($config->name, "failed to remove existing directory [{$targetPath}].", $e);
-            }
-        }
-
         $namespace = $this->namespaceResolver->resolve($targetPath);
         $studlyName = Str::studly($config->name);
         $resolvedKind = $config->kind ?? $this->inferKind($targetRoot);
 
-        $this->diagnostics->lifecycleStarted(LifecycleOperation::Scaffold, $config->name);
+        return $this->mutationLock->runLifecycle($config->name, function () use ($config, $targetPath, $namespace, $studlyName, $resolvedKind): ScaffoldModuleResult {
+            $this->assertNotExists($config->name, $targetPath, $config->force);
 
-        try {
+            $this->diagnostics->lifecycleStarted(LifecycleOperation::Scaffold, $config->name);
+
             try {
-                $this->skeletonBuilder->build($targetPath, $namespace, $studlyName, $config->name, $config->components);
+                $this->invalidator->flushAndReset();
 
-                $state = ModuleState::initialState(enabled: $config->enabled);
-
-                $module = new Module(
-                    name: $config->name,
-                    displayName: $studlyName,
-                    namespace: $namespace,
-                    path: $targetPath,
-                    schemaVersion: ManifestValidator::CURRENT_SCHEMA_VERSION,
-                    meta: new ManifestMeta(
-                        name: $config->name,
-                        displayName: $studlyName,
-                        kind: $resolvedKind,
-                        version: new Version(self::DEFAULT_VERSION),
-                        author: null,
-                        description: null,
-                        license: null,
-                        dependencies: new ModuleDependencies([]),
-                        group: $config->group,
-                    ),
-                    state: $state,
-                    features: new FeatureSchema([]),
-                );
-
-                $this->manifestRepository->writeManifest($module);
-
-                $values = new FeatureValues($module->features, []);
-                $origin = ModuleOrigin::forLocal($module->meta->version);
-                $this->stateRepository->writeDocument($config->name, new ModuleStateDocument($state, $values, $origin));
-            } catch (Throwable $e) {
-                $cleanupNote = $this->rollback->rollback($config->name, $targetPath);
-
-                $this->diagnostics->lifecycleRolledBack(LifecycleOperation::Scaffold, $config->name, 'scaffold');
-
-                if ($e instanceof ModuleScaffoldException) {
-                    throw $e;
+                if ($config->force && $this->directoryOps->exists($targetPath)) {
+                    try {
+                        $this->directoryOps->deleteDirectory($targetPath);
+                    } catch (DirectoryOperationException $e) {
+                        throw ModuleScaffoldException::forModule($config->name, "failed to remove existing directory [{$targetPath}].", $e);
+                    }
                 }
 
-                throw ModuleScaffoldException::forModule(
-                    $config->name,
-                    'scaffold failed.' . $cleanupNote,
-                    $e,
+                try {
+                    $this->skeletonBuilder->build($targetPath, $namespace, $studlyName, $config->name, $config->components);
+
+                    $state = ModuleState::initialState(enabled: $config->enabled);
+
+                    $module = new Module(
+                        name: $config->name,
+                        displayName: $studlyName,
+                        namespace: $namespace,
+                        path: $targetPath,
+                        schemaVersion: ManifestValidator::CURRENT_SCHEMA_VERSION,
+                        meta: new ManifestMeta(
+                            name: $config->name,
+                            displayName: $studlyName,
+                            kind: $resolvedKind,
+                            version: new Version(self::DEFAULT_VERSION),
+                            author: null,
+                            description: null,
+                            license: null,
+                            dependencies: new ModuleDependencies([]),
+                            group: $config->group,
+                        ),
+                        state: $state,
+                        features: new FeatureSchema([]),
+                    );
+
+                    $this->manifestRepository->writeManifest($module);
+
+                    $values = new FeatureValues($module->features, []);
+                    $origin = ModuleOrigin::forLocal($module->meta->version);
+                    $this->stateRepository->writeDocument($config->name, new ModuleStateDocument($state, $values, $origin));
+                } catch (Throwable $e) {
+                    $cleanupNote = $this->rollback->rollback($config->name, $targetPath);
+
+                    $this->diagnostics->lifecycleRolledBack(LifecycleOperation::Scaffold, $config->name, 'scaffold');
+
+                    if ($e instanceof ModuleScaffoldException) {
+                        throw $e;
+                    }
+
+                    throw ModuleScaffoldException::forModule(
+                        $config->name,
+                        'scaffold failed.' . $cleanupNote,
+                        $e,
+                    );
+                }
+
+                $this->diagnostics->lifecycleSucceeded(LifecycleOperation::Scaffold, $config->name);
+
+                $providerClass = $namespace . '\\Providers\\' . $studlyName . 'ServiceProvider';
+
+                return new ScaffoldModuleResult(
+                    name: $config->name,
+                    path: $targetPath,
+                    enabled: $config->enabled,
+                    providerClass: $providerClass,
                 );
+            } catch (Throwable $e) {
+                $this->diagnostics->lifecycleFailed(LifecycleOperation::Scaffold, $config->name, $e);
+
+                throw $e;
             }
-
-            $this->invalidator->flushAndReset();
-
-            $this->diagnostics->lifecycleSucceeded(LifecycleOperation::Scaffold, $config->name);
-
-            $providerClass = $namespace . '\\Providers\\' . $studlyName . 'ServiceProvider';
-
-            return new ScaffoldModuleResult(
-                name: $config->name,
-                path: $targetPath,
-                enabled: $config->enabled,
-                providerClass: $providerClass,
-            );
-        } catch (Throwable $e) {
-            $this->diagnostics->lifecycleFailed(LifecycleOperation::Scaffold, $config->name, $e);
-
-            throw $e;
-        }
+        });
     }
 
     private function validateName(string $name): void

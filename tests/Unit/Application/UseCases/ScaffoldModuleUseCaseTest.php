@@ -7,6 +7,7 @@ namespace Ewk\LaravelModules\Tests\Unit\Application\UseCases;
 use Ewk\LaravelModules\Application\DTOs\ScaffoldModuleConfig;
 use Ewk\LaravelModules\Application\Enums\LifecycleOperation;
 use Ewk\LaravelModules\Application\Support\ModuleDirectoryOperations;
+use Ewk\LaravelModules\Application\Support\LifecycleRegistryInvalidator;
 use Ewk\LaravelModules\Application\Support\ModuleSkeletonBuilder;
 use Ewk\LaravelModules\Application\Support\PartialModuleRollback;
 use Ewk\LaravelModules\Application\UseCases\ScaffoldModuleUseCase;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 #[CoversClass(ScaffoldModuleUseCase::class)]
 #[Group('lifecycle')]
@@ -294,11 +296,43 @@ final class ScaffoldModuleUseCaseTest extends TestCase
         $diagnostics->shouldNotHaveReceived('lifecycleRolledBack');
     }
 
+    #[Test]
+    public function cacheInvalidationFailurePreservesForcedTargetBytes(): void
+    {
+        $this->filesystem->makeDirectory($this->tempDir . '/app/Modules/Blog', 0755, true);
+        file_put_contents($this->tempDir . '/app/Modules/Blog/existing.txt', 'original');
+
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $useCase = $this->makeUseCaseWithRoots(
+            ['app/Modules'],
+            $diagnostics,
+            $this->failingInvalidatorForScaffold(),
+        );
+
+        try {
+            $useCase->execute(new ScaffoldModuleConfig(name: 'blog', force: true));
+            self::fail('Expected cache invalidation failure');
+        } catch (RuntimeException $exception) {
+            self::assertSame('cache forget failed', $exception->getMessage());
+        }
+
+        self::assertSame('original', file_get_contents($this->tempDir . '/app/Modules/Blog/existing.txt'));
+        self::assertFileDoesNotExist($this->tempDir . '/app/Modules/Blog/module.json');
+        self::assertDirectoryDoesNotExist($this->stateRoot . '/blog');
+        $diagnostics->shouldHaveReceived('lifecycleStarted')->once();
+        $diagnostics->shouldHaveReceived('lifecycleFailed')->once();
+        $diagnostics->shouldNotHaveReceived('lifecycleSucceeded');
+    }
+
     /**
      * @param array<int, string> $roots
      */
-    private function makeUseCaseWithRoots(array $roots, ?ModuleDiagnosticsInterface $diagnostics = null): ScaffoldModuleUseCase
-    {
+    private function makeUseCaseWithRoots(
+        array $roots,
+        ?ModuleDiagnosticsInterface $diagnostics = null,
+        ?LifecycleRegistryInvalidator $invalidator = null,
+    ): ScaffoldModuleUseCase {
         $config = $this->lifecycleConfig(directories: $roots);
         $stateRepo = $this->lifecycleStateRepository($config);
         $manifests = $this->lifecycleManifestRepository($stateRepo);
@@ -314,12 +348,21 @@ final class ScaffoldModuleUseCaseTest extends TestCase
             stateRepository: $stateRepo,
             namespaceResolver: $this->lifecycleNamespaceResolver(),
             paths: $paths,
-            invalidator: $this->lifecycleInvalidator($cache, $registry),
+            invalidator: $invalidator ?? $this->lifecycleInvalidator($cache, $registry),
             skeletonBuilder: new ModuleSkeletonBuilder(new LocalFilesystem(new Filesystem()), new AtomicFileWriter(), \dirname(__DIR__, 4) . '/stubs'),
             directoryOps: $directoryOps,
             rollback: new PartialModuleRollback($directoryOps, $stateRepo),
             diagnostics: $diagnostics ?? new NullModuleDiagnostics(),
         );
+    }
+
+    private function failingInvalidatorForScaffold(): LifecycleRegistryInvalidator
+    {
+        $config = $this->lifecycleConfig();
+        $stateRepo = $this->lifecycleStateRepository($config);
+        $registry = $this->lifecycleRegistry($this->lifecycleManifestRepository($stateRepo), $stateRepo, $config);
+
+        return $this->lifecycleFailingInvalidator($registry);
     }
 
     private function makeUseCase(): ScaffoldModuleUseCase

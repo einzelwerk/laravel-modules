@@ -373,8 +373,39 @@ final class RemoveModuleUseCaseTest extends TestCase
         $diagnostics->shouldNotHaveReceived('lifecycleRolledBack');
     }
 
-    private function makeUseCase(?ModuleDiagnosticsInterface $diagnostics = null): RemoveModuleUseCase
+    #[Test]
+    public function cacheInvalidationFailurePreservesDirectoryAndStateBytes(): void
     {
+        $this->createModule('blog');
+        $manifestPath = $this->tempDir . '/app/Modules/Blog/module.json';
+        $statePath = $this->stateRoot . '/blog/state.json';
+        $manifestBefore = file_get_contents($manifestPath);
+        $stateBefore = file_get_contents($statePath);
+
+        /** @var ModuleDiagnosticsInterface&Mockery\MockInterface $diagnostics */
+        $diagnostics = Mockery::spy(ModuleDiagnosticsInterface::class);
+        $useCase = $this->makeUseCase($diagnostics, failInvalidation: true);
+
+        try {
+            $useCase->execute('blog');
+            self::fail('Expected cache invalidation failure');
+        } catch (RuntimeException $exception) {
+            self::assertSame('cache forget failed', $exception->getMessage());
+        }
+
+        self::assertSame($manifestBefore, file_get_contents($manifestPath));
+        self::assertSame($stateBefore, file_get_contents($statePath));
+        self::assertSame([], glob($this->tempDir . '/backups/blog-*') ?: []);
+        $diagnostics->shouldHaveReceived('lifecycleStarted')->once();
+        $diagnostics->shouldHaveReceived('lifecycleFailed')->once();
+        $diagnostics->shouldNotHaveReceived('lifecycleSucceeded');
+        $diagnostics->shouldNotHaveReceived('lifecycleBackupCreated');
+    }
+
+    private function makeUseCase(
+        ?ModuleDiagnosticsInterface $diagnostics = null,
+        bool $failInvalidation = false,
+    ): RemoveModuleUseCase {
         $config = $this->lifecycleConfig(backupPath: $this->tempDir . '/backups');
         $stateRepo = $this->lifecycleStateRepository($config);
         $manifests = $this->lifecycleManifestRepository($stateRepo);
@@ -386,7 +417,9 @@ final class RemoveModuleUseCaseTest extends TestCase
             $stateRepo,
             $this->lifecycleDependencyGuard($registry),
             $this->lifecycleDirectoryOps($this->lifecycleDirectoryPaths($config)),
-            $this->lifecycleInvalidator($cache, $registry),
+            $failInvalidation
+                ? $this->lifecycleFailingInvalidator($registry)
+                : $this->lifecycleInvalidator($cache, $registry),
             $diagnostics ?? new NullModuleDiagnostics(),
         );
     }

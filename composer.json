@@ -47,13 +47,13 @@
     "mockery/mockery": "^1.2",
     "moonshine/moonshine": "^4.0",
     "orchestra/testbench": "^10|^11",
-    "pestphp/pest": "^3",
-    "pestphp/pest-plugin-arch": "^3",
+    "pestphp/pest": "^3.8|^4.0",
+    "pestphp/pest-plugin-arch": "^3.1|^4.0",
     "phpstan/extension-installer": "^1.4",
     "phpstan/phpstan": "^2",
     "phpstan/phpstan-deprecation-rules": "^2.0",
     "phpstan/phpstan-strict-rules": "^2.0",
-    "phpunit/phpunit": "^11|^12",
+    "phpunit/phpunit": "^11.5|^12.5",
     "rector/rector": "^2",
     "tomasvotruba/type-coverage": "^2.2"
   },
@@ -76,6 +76,7 @@
     }
   },
   "scripts": {
+    "audit:locked": "composer audit --locked --no-dev",
     "test:arch": "vendor/bin/pest --testsuite=Architecture",
     "test:unit": "vendor/bin/phpunit --testsuite=Unit",
     "test:feature": "vendor/bin/phpunit --testsuite=Feature",

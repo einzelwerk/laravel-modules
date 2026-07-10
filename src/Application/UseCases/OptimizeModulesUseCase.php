@@ -6,6 +6,7 @@ namespace Ewk\LaravelModules\Application\UseCases;
 
 use Ewk\LaravelModules\Application\DTOs\OptimizeModulesResult;
 use Ewk\LaravelModules\Application\Enums\LifecycleOperation;
+use Ewk\LaravelModules\Application\Support\ModuleMutationLock;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleRegistryCacheInterface;
 use Ewk\LaravelModules\Manifest\VO\Module;
@@ -23,9 +24,15 @@ final readonly class OptimizeModulesUseCase
         private ModuleStatePaths $statePaths,
         private LocalFilesystem $filesystem,
         private ModuleDiagnosticsInterface $diagnostics = new NullModuleDiagnostics(),
+        private ModuleMutationLock $mutationLock = new ModuleMutationLock(),
     ) {}
 
     public function execute(): OptimizeModulesResult
+    {
+        return $this->mutationLock->runRegistryOperation(fn(): OptimizeModulesResult => $this->executeLocked());
+    }
+
+    private function executeLocked(): OptimizeModulesResult
     {
         $this->diagnostics->lifecycleStarted(LifecycleOperation::Optimize);
 

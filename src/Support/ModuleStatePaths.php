@@ -25,4 +25,9 @@ final readonly class ModuleStatePaths
     {
         return $this->directory($moduleName) . '/' . ModuleFileNames::STATE;
     }
+
+    public function lockRoot(): string
+    {
+        return $this->root() . '/.locks';
+    }
 }

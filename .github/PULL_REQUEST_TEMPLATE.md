@@ -24,7 +24,7 @@
 
 ## Чеклист
 
-- [ ] `composer test` проходит (Pest 3 arch + PHPUnit unit/feature)
+- [ ] `composer test` проходит (Pest 3/4 arch + PHPUnit 11/12 unit/feature)
 - [ ] `composer phpstan` проходит (level max)
 - [ ] `composer format:dry` проходит (PHP-CS-Fixer)
 - [ ] `composer rector:dry` не показывает новых замечаний

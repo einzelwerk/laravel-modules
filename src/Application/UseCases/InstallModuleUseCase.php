@@ -11,6 +11,7 @@ use Ewk\LaravelModules\Application\Support\ModuleDependencyGuard;
 use Ewk\LaravelModules\Application\Support\ModuleDirectoryOperations;
 use Ewk\LaravelModules\Application\Support\ModuleDirectoryPaths;
 use Ewk\LaravelModules\Application\Support\ModuleSourcePreparer;
+use Ewk\LaravelModules\Application\Support\ModuleMutationLock;
 use Ewk\LaravelModules\Application\Support\PartialModuleRollback;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleManifestRepositoryInterface;
@@ -42,6 +43,7 @@ final readonly class InstallModuleUseCase
         private NamespaceResolverInterface $namespaceResolver,
         private PartialModuleRollback $rollback,
         private ModuleDiagnosticsInterface $diagnostics = new NullModuleDiagnostics(),
+        private ModuleMutationLock $mutationLock = new ModuleMutationLock(),
     ) {}
 
     public function execute(string $sourcePath, ?string $directory = null, bool $enabled = true): InstallModuleResult
@@ -51,79 +53,80 @@ final readonly class InstallModuleUseCase
         try {
             $moduleName = $prepared->moduleName();
 
-            $this->assertNotInRegistry($moduleName);
+            return $this->mutationLock->runLifecycle($moduleName, function () use ($prepared, $moduleName, $directory, $enabled): InstallModuleResult {
+                $this->assertNotInRegistry($moduleName);
 
-            $this->diagnostics->lifecycleStarted(LifecycleOperation::Install, $moduleName, $prepared->sourceKind->value);
-
-            try {
-                $targetRoot = $directory !== null
-                    ? $this->paths->resolveTargetRoot($directory)
-                    : $this->paths->defaultTargetRoot();
-
-                $targetPath = $this->paths->targetModulePath($targetRoot, $moduleName);
-
-                if ($this->directoryOps->exists($targetPath)) {
-                    throw ModuleAlreadyExistsException::forPath($moduleName, $targetPath);
-                }
-
-                $namespace = $this->namespaceResolver->resolve($targetPath);
-
-                $candidateState = ModuleState::initialState(enabled: $enabled);
-
-                $candidate = Module::fromManifest(
-                    path: $targetPath,
-                    namespace: $namespace,
-                    manifest: $prepared->manifest,
-                    manifestPath: $prepared->manifestPath,
-                    state: $candidateState,
-                );
-
-                $allModules = $this->registry->all();
-                $allModules[] = $candidate;
-                $this->dependencyGuard->assertGraphValid($allModules);
+                $this->diagnostics->lifecycleStarted(LifecycleOperation::Install, $moduleName, $prepared->sourceKind->value);
 
                 try {
-                    $this->directoryOps->copyDirectory($prepared->path, $targetPath);
-                } catch (DirectoryOperationException $e) {
-                    throw ModuleInstallException::forSource($prepared->path, $e->getMessage(), $e);
-                }
+                    $targetRoot = $directory !== null
+                        ? $this->paths->resolveTargetRoot($directory)
+                        : $this->paths->defaultTargetRoot();
 
-                try {
-                    $this->manifestRepository->writeManifest($candidate);
+                    $targetPath = $this->paths->targetModulePath($targetRoot, $moduleName);
 
-                    $values = new FeatureValues($candidate->features, []);
-                    $origin = ModuleOrigin::forZip($candidate->meta->version, $prepared->checksum);
-                    $this->stateRepository->writeDocument(
-                        $candidate->name,
-                        new ModuleStateDocument($candidateState, $values, $origin),
+                    if ($this->directoryOps->exists($targetPath)) {
+                        throw ModuleAlreadyExistsException::forPath($moduleName, $targetPath);
+                    }
+
+                    $namespace = $this->namespaceResolver->resolve($targetPath);
+
+                    $candidateState = ModuleState::initialState(enabled: $enabled);
+
+                    $candidate = Module::fromManifest(
+                        path: $targetPath,
+                        namespace: $namespace,
+                        manifest: $prepared->manifest,
+                        manifestPath: $prepared->manifestPath,
+                        state: $candidateState,
+                    );
+
+                    $allModules = $this->registry->all();
+                    $allModules[] = $candidate;
+                    $this->dependencyGuard->assertGraphValid($allModules);
+                    $this->invalidator->flushAndReset();
+
+                    try {
+                        $this->directoryOps->copyDirectory($prepared->path, $targetPath);
+                    } catch (DirectoryOperationException $e) {
+                        throw ModuleInstallException::forSource($prepared->path, $e->getMessage(), $e);
+                    }
+
+                    try {
+                        $this->manifestRepository->writeManifest($candidate);
+
+                        $values = new FeatureValues($candidate->features, []);
+                        $origin = ModuleOrigin::forZip($candidate->meta->version, $prepared->checksum);
+                        $this->stateRepository->writeDocument(
+                            $candidate->name,
+                            new ModuleStateDocument($candidateState, $values, $origin),
+                        );
+                    } catch (Throwable $e) {
+                        $cleanupNote = $this->rollback->rollback($moduleName, $targetPath);
+
+                        $this->diagnostics->lifecycleRolledBack(LifecycleOperation::Install, $moduleName, 'persistence');
+
+                        throw ModuleInstallException::forModule(
+                            $moduleName,
+                            'persistence failed after copy.' . $cleanupNote,
+                            $e,
+                        );
+                    }
+
+                    $this->diagnostics->lifecycleSucceeded(LifecycleOperation::Install, $moduleName);
+
+                    return new InstallModuleResult(
+                        name: $candidate->name,
+                        path: $targetPath,
+                        enabled: $enabled,
+                        sourceKind: $prepared->sourceKind,
                     );
                 } catch (Throwable $e) {
-                    $cleanupNote = $this->rollback->rollback($moduleName, $targetPath);
+                    $this->diagnostics->lifecycleFailed(LifecycleOperation::Install, $moduleName, $e);
 
-                    $this->diagnostics->lifecycleRolledBack(LifecycleOperation::Install, $moduleName, 'persistence');
-
-                    throw ModuleInstallException::forModule(
-                        $moduleName,
-                        'persistence failed after copy.' . $cleanupNote,
-                        $e,
-                    );
+                    throw $e;
                 }
-
-                $this->invalidator->flushAndReset();
-
-                $this->diagnostics->lifecycleSucceeded(LifecycleOperation::Install, $moduleName);
-
-                return new InstallModuleResult(
-                    name: $candidate->name,
-                    path: $targetPath,
-                    enabled: $enabled,
-                    sourceKind: $prepared->sourceKind,
-                );
-            } catch (Throwable $e) {
-                $this->diagnostics->lifecycleFailed(LifecycleOperation::Install, $moduleName, $e);
-
-                throw $e;
-            }
+            });
         } finally {
             $this->sourcePreparer->cleanup($prepared);
         }

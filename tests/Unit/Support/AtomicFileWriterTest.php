@@ -6,6 +6,8 @@ namespace Ewk\LaravelModules\Tests\Unit\Support;
 
 use Ewk\LaravelModules\Exceptions\AtomicWriteException;
 use Ewk\LaravelModules\Support\AtomicFileWriter;
+use Ewk\LaravelModules\Support\FileLock;
+use Ewk\LaravelModules\Support\PathNormalizer;
 use Ewk\LaravelModules\Tests\Support\UsesTempDirectory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -111,5 +113,17 @@ final class AtomicFileWriterTest extends TestCase
         (new AtomicFileWriter())->write($path, $content);
 
         self::assertSame($content, file_get_contents($path));
+    }
+
+    #[Test]
+    public function storesPersistentLockOutsideTargetDirectory(): void
+    {
+        $path = $this->tempDir . '/module/module.json';
+        $locks = new FileLock($this->tempDir . '/private-locks');
+
+        (new AtomicFileWriter($locks))->write($path, '{}');
+
+        self::assertSame([$path], glob($this->tempDir . '/module/*'));
+        self::assertFileExists($locks->path('atomic-write:' . PathNormalizer::normalize($path)));
     }
 }

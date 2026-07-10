@@ -16,6 +16,7 @@ final readonly class ZipExtractor
 
     public function __construct(
         private LocalFilesystem $filesystem,
+        private ArchiveExtractionLimits $limits = new ArchiveExtractionLimits(),
     ) {}
 
     public function extract(string $zipPath, string $targetDir): void
@@ -30,7 +31,7 @@ final readonly class ZipExtractor
         }
 
         try {
-            $this->assertSafeEntries($zip, $zipPath);
+            $this->assertSafeEntriesAndLimits($zip, $zipPath);
 
             if (! $this->filesystem->isDirectory($targetDir) && ! $this->filesystem->makeDirectory($targetDir, ModulePermissions::DIRECTORY, true)) {
                 throw ModuleArchiveException::forPath($zipPath, "failed to create target directory [{$targetDir}].");
@@ -69,14 +70,28 @@ final readonly class ZipExtractor
         }
     }
 
-    private function assertSafeEntries(ZipArchive $zip, string $zipPath): void
+    private function assertSafeEntriesAndLimits(ZipArchive $zip, string $zipPath): void
     {
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $entryName = $zip->getNameIndex($i);
+        if ($zip->numFiles > $this->limits->maxEntries) {
+            throw ModuleArchiveException::limitExceeded(
+                $zipPath,
+                'entry count',
+                $zip->numFiles,
+                $this->limits->maxEntries,
+            );
+        }
 
-            if ($entryName === false) {
-                continue;
-            }
+        $totalSize = 0;
+
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            [$entryName, $size, $compressedSize] = $this->entryStatistics(
+                $zip->statIndex($i),
+                $zipPath,
+                $i,
+            );
+
+            $this->assertEntryLimits($zipPath, $entryName, $size, $compressedSize, $totalSize);
+            $totalSize += $size;
 
             $normalized = str_replace('\\', '/', $entryName);
 
@@ -93,6 +108,86 @@ final readonly class ZipExtractor
                 throw ModuleArchiveException::symlinkEntry($zipPath, $entryName);
             }
         }
+    }
+
+    /**
+     * @return array{string, int, int}
+     */
+    private function entryStatistics(mixed $statistics, string $zipPath, int $index): array
+    {
+        if (! \is_array($statistics)) {
+            throw ModuleArchiveException::invalidEntryMetadata($zipPath, $index);
+        }
+
+        $entryName = $statistics['name'] ?? null;
+        $size = $statistics['size'] ?? null;
+        $compressedSize = $statistics['comp_size'] ?? null;
+
+        if (! \is_string($entryName) || ! \is_int($size) || $size < 0 || ! \is_int($compressedSize) || $compressedSize < 0) {
+            throw ModuleArchiveException::invalidEntryMetadata($zipPath, $index);
+        }
+
+        return [$entryName, $size, $compressedSize];
+    }
+
+    private function assertEntryLimits(
+        string $zipPath,
+        string $entryName,
+        int $size,
+        int $compressedSize,
+        int $totalSize,
+    ): void {
+        if ($size > $this->limits->maxEntryUncompressedBytes) {
+            throw ModuleArchiveException::limitExceeded(
+                $zipPath,
+                'entry uncompressed bytes',
+                $size,
+                $this->limits->maxEntryUncompressedBytes,
+                $entryName,
+            );
+        }
+
+        if ($totalSize > $this->limits->maxTotalUncompressedBytes - $size) {
+            throw ModuleArchiveException::limitExceeded(
+                $zipPath,
+                'total uncompressed bytes',
+                $this->saturatedSum($totalSize, $size),
+                $this->limits->maxTotalUncompressedBytes,
+                $entryName,
+            );
+        }
+
+        if ($size === 0) {
+            return;
+        }
+
+        if ($compressedSize === 0 || $this->compressionRatioExceeded($size, $compressedSize)) {
+            throw ModuleArchiveException::limitExceeded(
+                $zipPath,
+                'compression ratio',
+                $compressedSize === 0 ? PHP_INT_MAX : intdiv($size - 1, $compressedSize) + 1,
+                $this->limits->maxCompressionRatio,
+                $entryName,
+            );
+        }
+    }
+
+    private function compressionRatioExceeded(int $size, int $compressedSize): bool
+    {
+        if ($compressedSize > intdiv(PHP_INT_MAX, $this->limits->maxCompressionRatio)) {
+            return false;
+        }
+
+        return $size > $compressedSize * $this->limits->maxCompressionRatio;
+    }
+
+    private function saturatedSum(int $left, int $right): int
+    {
+        if ($left > PHP_INT_MAX - $right) {
+            return PHP_INT_MAX;
+        }
+
+        return $left + $right;
     }
 
     /**

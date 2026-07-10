@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ewk\LaravelModules\MoonShine\Support;
 
+use Ewk\LaravelModules\Application\Support\ModuleMutationLock;
 use MoonShine\Contracts\UI\FieldContract;
 use Ewk\LaravelModules\Contracts\ModuleStateRepositoryInterface;
 use Ewk\LaravelModules\Manifest\Enums\FeatureType;
@@ -34,6 +35,7 @@ final readonly class FeatureValueWriter
 {
     public function __construct(
         private ModuleStateRepositoryInterface $state,
+        private ModuleMutationLock $mutationLock = new ModuleMutationLock(),
     ) {}
 
     /**
@@ -81,6 +83,17 @@ final readonly class FeatureValueWriter
      */
     public function write(Module $module, array $submitted): void
     {
+        $this->mutationLock->runFeatureWrite(
+            $module->name,
+            fn(): null => $this->writeLocked($module, $submitted),
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $submitted
+     */
+    private function writeLocked(Module $module, array $submitted): null
+    {
         $manifestPath = $module->manifestPath();
 
         // Start from the current explicit overrides so fields not present in this
@@ -125,6 +138,8 @@ final readonly class FeatureValueWriter
             $module,
             FeatureValues::fromArray($explicit, $module->features, $module->name, $manifestPath),
         );
+
+        return null;
     }
 
     /**

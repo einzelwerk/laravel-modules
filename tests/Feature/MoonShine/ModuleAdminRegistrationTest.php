@@ -63,6 +63,24 @@ final class ModuleAdminRegistrationTest extends TestCase
         $this->bootWithCore($core, enabled: false);
     }
 
+    #[Test]
+    public function adminStackUsesLiteralClassNamesForOptionalVendorProbes(): void
+    {
+        $providerSource = file_get_contents(\dirname(__DIR__, 3) . '/src/Providers/ModuleLoaderServiceProvider.php');
+
+        self::assertIsString($providerSource);
+
+        foreach ([
+            'MoonShine\\Crud\\Resources\\CrudResource',
+            'MoonShine\\UI\\Fields\\Switcher',
+            'MoonShine\\MenuManager\\Attributes\\CanSee',
+            'MoonShine\\Laravel\\MoonShineRequest',
+        ] as $optionalClass) {
+            self::assertStringContainsString("'" . str_replace('\\', '\\\\', $optionalClass) . "'", $providerSource);
+            self::assertStringNotContainsString("use {$optionalClass};", $providerSource);
+        }
+    }
+
     private function bootWithCore(CoreContract&MockInterface $core, bool $enabled): void
     {
         $app = $this->application();

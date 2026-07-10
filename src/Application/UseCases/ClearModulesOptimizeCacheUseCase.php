@@ -7,6 +7,7 @@ namespace Ewk\LaravelModules\Application\UseCases;
 use Ewk\LaravelModules\Application\DTOs\ClearModulesOptimizeCacheResult;
 use Ewk\LaravelModules\Application\Enums\LifecycleOperation;
 use Ewk\LaravelModules\Application\Support\LifecycleRegistryInvalidator;
+use Ewk\LaravelModules\Application\Support\ModuleMutationLock;
 use Ewk\LaravelModules\Contracts\ModuleDiagnosticsInterface;
 use Ewk\LaravelModules\Contracts\ModuleRegistryCacheInterface;
 use Ewk\LaravelModules\Support\Logging\NullModuleDiagnostics;
@@ -18,9 +19,15 @@ final readonly class ClearModulesOptimizeCacheUseCase
         private ModuleRegistryCacheInterface $cache,
         private LifecycleRegistryInvalidator $invalidator,
         private ModuleDiagnosticsInterface $diagnostics = new NullModuleDiagnostics(),
+        private ModuleMutationLock $mutationLock = new ModuleMutationLock(),
     ) {}
 
     public function execute(): ClearModulesOptimizeCacheResult
+    {
+        return $this->mutationLock->runRegistryOperation(fn(): ClearModulesOptimizeCacheResult => $this->executeLocked());
+    }
+
+    private function executeLocked(): ClearModulesOptimizeCacheResult
     {
         if (! $this->cache->exists()) {
             return new ClearModulesOptimizeCacheResult(cleared: false);

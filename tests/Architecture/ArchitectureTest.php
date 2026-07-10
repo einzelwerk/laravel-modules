@@ -331,6 +331,7 @@ test('direct filesystem I/O is only allowed in specialized infrastructure classe
         'LocalFilesystem.php',
         'ModuleRegistryCache.php',
         'FactoryLoader.php',
+        'FileLock.php',
     ];
 
     $iterator = new RecursiveIteratorIterator(

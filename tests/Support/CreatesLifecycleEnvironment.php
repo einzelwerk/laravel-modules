@@ -15,10 +15,13 @@ use Ewk\LaravelModules\Manifest\ManifestValidator;
 use Ewk\LaravelModules\Manifest\ModuleManifestRepository;
 use Ewk\LaravelModules\Manifest\ModuleRegistry;
 use Ewk\LaravelModules\Manifest\ModuleStateRepository;
+use Ewk\LaravelModules\Contracts\ModuleRegistryCacheInterface;
 use Ewk\LaravelModules\Registry\ModuleDirectoryScanner;
 use Ewk\LaravelModules\Registry\ModuleRegistryCache;
 use Ewk\LaravelModules\Registry\ModuleRegistrySnapshotBuilder;
 use Ewk\LaravelModules\Support\AtomicJsonWriter;
+use Ewk\LaravelModules\Support\AtomicFileWriter;
+use Ewk\LaravelModules\Support\FileLock;
 use Ewk\LaravelModules\Support\LocalFilesystem;
 use Ewk\LaravelModules\Support\ModuleLayout;
 use Ewk\LaravelModules\Support\ModulePathsConfig;
@@ -27,6 +30,7 @@ use Ewk\LaravelModules\Support\TopologicalSorter;
 use Ewk\LaravelModules\Support\ZipExtractor;
 use Illuminate\Config\Repository;
 use Illuminate\Filesystem\Filesystem;
+use RuntimeException;
 
 /**
  * Using class must define: private string $tempDir; private string $stateRoot;
@@ -49,13 +53,17 @@ trait CreatesLifecycleEnvironment
 
     protected function lifecycleStateRepository(Repository $config): ModuleStateRepository
     {
+        $paths = new ModuleStatePaths(
+            configuredStateRoot: $this->lifecyclePathsConfig($config)->stateRoot(),
+            basePath: $this->tempDir,
+        );
+        $locks = new FileLock($paths->lockRoot());
+
         return new ModuleStateRepository(
-            paths: new ModuleStatePaths(
-                configuredStateRoot: $this->lifecyclePathsConfig($config)->stateRoot(),
-                basePath: $this->tempDir,
-            ),
-            writer: new AtomicJsonWriter(),
+            paths: $paths,
+            writer: new AtomicJsonWriter(new AtomicFileWriter($locks)),
             filesystem: new LocalFilesystem(new Filesystem()),
+            locks: $locks,
         );
     }
 
@@ -146,6 +154,38 @@ trait CreatesLifecycleEnvironment
 
     protected function lifecycleInvalidator(ModuleRegistryCache $cache, ModuleRegistry $registry): LifecycleRegistryInvalidator
     {
+        return new LifecycleRegistryInvalidator($cache, $registry);
+    }
+
+    protected function lifecycleFailingInvalidator(ModuleRegistry $registry): LifecycleRegistryInvalidator
+    {
+        $cache = new class implements ModuleRegistryCacheInterface {
+            public function cachePath(): string
+            {
+                return '/failing/modules.php';
+            }
+
+            public function exists(): bool
+            {
+                return true;
+            }
+
+            public function load(): array
+            {
+                return ['modules' => [], 'loadOrder' => []];
+            }
+
+            public function write(array $loadOrder): string
+            {
+                return $this->cachePath();
+            }
+
+            public function forget(): void
+            {
+                throw new RuntimeException('cache forget failed');
+            }
+        };
+
         return new LifecycleRegistryInvalidator($cache, $registry);
     }
 

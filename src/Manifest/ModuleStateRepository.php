@@ -15,6 +15,7 @@ use Ewk\LaravelModules\Manifest\VO\ModuleOrigin;
 use Ewk\LaravelModules\Manifest\VO\ModuleState;
 use Ewk\LaravelModules\Manifest\VO\ModuleStateDocument;
 use Ewk\LaravelModules\Support\AtomicJsonWriter;
+use Ewk\LaravelModules\Support\FileLock;
 use Ewk\LaravelModules\Support\LocalFilesystem;
 use Ewk\LaravelModules\Support\ModuleFileNames;
 use Ewk\LaravelModules\Support\ModulePermissions;
@@ -39,6 +40,7 @@ final readonly class ModuleStateRepository implements ModuleStateRepositoryInter
         private ModuleStatePaths $paths,
         private AtomicJsonWriter $writer,
         private LocalFilesystem $filesystem,
+        private FileLock $locks = new FileLock(),
     ) {}
 
     public function read(string $moduleName, Module $module): ModuleStateDocument
@@ -82,6 +84,14 @@ final readonly class ModuleStateRepository implements ModuleStateRepositoryInter
 
     public function writeDocument(string $moduleName, ModuleStateDocument $document): void
     {
+        $this->locks->synchronized(
+            $this->lockKey($moduleName),
+            fn(): null => $this->writeDocumentUnlocked($moduleName, $document),
+        );
+    }
+
+    private function writeDocumentUnlocked(string $moduleName, ModuleStateDocument $document): null
+    {
         $statePath = $this->paths->file($moduleName);
 
         try {
@@ -89,38 +99,52 @@ final readonly class ModuleStateRepository implements ModuleStateRepositoryInter
         } catch (ManifestWriteException $e) {
             throw ModuleStateWriteException::forPath($statePath, $e->getMessage(), $e);
         }
+
+        return null;
     }
 
     public function writeState(Module $module, ModuleState $state): Module
     {
-        $current = $this->read($module->name, $module);
-        $updated = $module->withState($state);
-        $this->writeDocument($module->name, new ModuleStateDocument($state, $current->values, source: $current->source));
+        return $this->locks->synchronized($this->lockKey($module->name), function () use ($module, $state): Module {
+            $current = $this->read($module->name, $module);
+            $updated = $module->withState($state);
+            $this->writeDocumentUnlocked($module->name, new ModuleStateDocument($state, $current->values, source: $current->source));
 
-        return $updated;
+            return $updated;
+        });
     }
 
     public function writeValues(Module $module, FeatureValues $values): void
     {
-        if ($this->exists($module->name)) {
-            $current = $this->read($module->name, $module);
-            $this->writeDocument($module->name, new ModuleStateDocument($current->state, $values, source: $current->source));
+        $this->locks->synchronized($this->lockKey($module->name), function () use ($module, $values): void {
+            if ($this->exists($module->name)) {
+                $current = $this->read($module->name, $module);
+                $this->writeDocumentUnlocked($module->name, new ModuleStateDocument($current->state, $values, source: $current->source));
 
-            return;
-        }
+                return;
+            }
 
-        // No state file yet: persist the passed module's own state instead of
-        // defaultDisabled(), so writing values never silently flips enabled or
-        // resets timestamps for an in-memory module that was never written.
-        $this->writeDocument($module->name, new ModuleStateDocument($module->state, $values));
+            // No state file yet: persist the passed module's own state instead of
+            // defaultDisabled(), so writing values never silently flips enabled or
+            // resets timestamps for an in-memory module that was never written.
+            $this->writeDocumentUnlocked($module->name, new ModuleStateDocument($module->state, $values));
+        });
     }
 
     public function delete(string $moduleName): void
     {
+        $this->locks->synchronized(
+            $this->lockKey($moduleName),
+            fn(): null => $this->deleteUnlocked($moduleName),
+        );
+    }
+
+    private function deleteUnlocked(string $moduleName): null
+    {
         $stateDir = $this->paths->directory($moduleName);
 
         if (! $this->filesystem->isDirectory($stateDir)) {
-            return;
+            return null;
         }
 
         $stateFile = $this->paths->file($moduleName);
@@ -138,9 +162,19 @@ final readonly class ModuleStateRepository implements ModuleStateRepositoryInter
                 'state directory could not be removed.',
             );
         }
+
+        return null;
     }
 
     public function moveToBackup(string $moduleName, string $backupPath): ?string
+    {
+        return $this->locks->synchronized(
+            $this->lockKey($moduleName),
+            fn(): ?string => $this->moveToBackupUnlocked($moduleName, $backupPath),
+        );
+    }
+
+    private function moveToBackupUnlocked(string $moduleName, string $backupPath): ?string
     {
         $statePath = $this->paths->file($moduleName);
 
@@ -165,7 +199,7 @@ final readonly class ModuleStateRepository implements ModuleStateRepositoryInter
             );
         }
 
-        $this->delete($moduleName);
+        $this->deleteUnlocked($moduleName);
 
         return $backupStatePath;
     }
@@ -173,6 +207,11 @@ final readonly class ModuleStateRepository implements ModuleStateRepositoryInter
     public function exists(string $moduleName): bool
     {
         return $this->filesystem->isFile($this->paths->file($moduleName));
+    }
+
+    private function lockKey(string $moduleName): string
+    {
+        return "module-state:{$moduleName}";
     }
 
     /**

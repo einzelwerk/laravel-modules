@@ -12,5 +12,7 @@ final readonly class ModuleConfigKeys
 
     public const string BACKUP_ROOT = 'modules.paths.backup';
 
+    public const string ARCHIVE = 'modules.archive';
+
     private function __construct() {}
 }

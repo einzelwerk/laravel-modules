@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ewk\LaravelModules\Tests\Unit\Support;
 
 use Ewk\LaravelModules\Exceptions\ModuleArchiveException;
+use Ewk\LaravelModules\Support\ArchiveExtractionLimits;
 use Ewk\LaravelModules\Support\LocalFilesystem;
 use Ewk\LaravelModules\Support\ZipExtractor;
 use Ewk\LaravelModules\Tests\Support\UsesTempDirectory;
@@ -131,6 +132,86 @@ final class ZipExtractorTest extends TestCase
         }
     }
 
+    #[Test]
+    public function rejectsTooManyEntriesBeforeCreatingTarget(): void
+    {
+        $zipPath = $this->createZipWithEntries(['one' => '1', 'two' => '2']);
+        $target = $this->tempDir . '/target';
+        $extractor = new ZipExtractor(
+            new LocalFilesystem(new Filesystem()),
+            new ArchiveExtractionLimits(maxEntries: 1),
+        );
+
+        try {
+            $extractor->extract($zipPath, $target);
+            self::fail('Expected ModuleArchiveException');
+        } catch (ModuleArchiveException $exception) {
+            self::assertStringContainsString('entry count', $exception->getMessage());
+        }
+
+        self::assertDirectoryDoesNotExist($target);
+    }
+
+    #[Test]
+    public function rejectsOversizedEntryBeforeCreatingTarget(): void
+    {
+        $zipPath = $this->createZipWithEntries(['large.txt' => '12345']);
+        $target = $this->tempDir . '/target';
+        $extractor = new ZipExtractor(
+            new LocalFilesystem(new Filesystem()),
+            new ArchiveExtractionLimits(maxEntryUncompressedBytes: 4),
+        );
+
+        $this->expectException(ModuleArchiveException::class);
+        $this->expectExceptionMessage('entry uncompressed bytes');
+
+        try {
+            $extractor->extract($zipPath, $target);
+        } finally {
+            self::assertDirectoryDoesNotExist($target);
+        }
+    }
+
+    #[Test]
+    public function rejectsExcessiveTotalSizeBeforeCreatingTarget(): void
+    {
+        $zipPath = $this->createZipWithEntries(['one' => '123', 'two' => '456']);
+        $target = $this->tempDir . '/target';
+        $extractor = new ZipExtractor(
+            new LocalFilesystem(new Filesystem()),
+            new ArchiveExtractionLimits(maxEntryUncompressedBytes: 10, maxTotalUncompressedBytes: 5),
+        );
+
+        $this->expectException(ModuleArchiveException::class);
+        $this->expectExceptionMessage('total uncompressed bytes');
+
+        try {
+            $extractor->extract($zipPath, $target);
+        } finally {
+            self::assertDirectoryDoesNotExist($target);
+        }
+    }
+
+    #[Test]
+    public function rejectsExcessiveCompressionRatioBeforeCreatingTarget(): void
+    {
+        $zipPath = $this->createZipWithEntries(['compressed.txt' => str_repeat('a', 10_000)]);
+        $target = $this->tempDir . '/target';
+        $extractor = new ZipExtractor(
+            new LocalFilesystem(new Filesystem()),
+            new ArchiveExtractionLimits(maxCompressionRatio: 2),
+        );
+
+        $this->expectException(ModuleArchiveException::class);
+        $this->expectExceptionMessage('compression ratio');
+
+        try {
+            $extractor->extract($zipPath, $target);
+        } finally {
+            self::assertDirectoryDoesNotExist($target);
+        }
+    }
+
     private function createValidZip(): string
     {
         $zipPath = $this->tempDir . '/valid.zip';
@@ -165,6 +246,24 @@ final class ZipExtractorTest extends TestCase
         $zip->addFromString('evil', '/');
         $zip->setExternalAttributesName('evil', ZipArchive::OPSYS_UNIX, 0120777 << 16);
         $zip->addFromString('evil/escape.txt', 'outside');
+        $zip->close();
+
+        return $zipPath;
+    }
+
+    /**
+     * @param array<string, string> $entries
+     */
+    private function createZipWithEntries(array $entries): string
+    {
+        $zipPath = $this->tempDir . '/limited-' . \count($entries) . '-' . bin2hex(random_bytes(4)) . '.zip';
+        $zip = new ZipArchive();
+        $zip->open($zipPath, ZipArchive::CREATE);
+
+        foreach ($entries as $name => $contents) {
+            $zip->addFromString($name, $contents);
+        }
+
         $zip->close();
 
         return $zipPath;
